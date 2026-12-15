@@ -43,6 +43,8 @@ if __name__ == "__main__":
         yaml.safe_dump(vars(args), f, sort_keys=False)
 
     adata = sc.read_h5ad(args.h5adpath)
+    print(adata)
+    print(adata.obs[args.condicol].value_counts())
 
     # Update gene names in AnnData object using gene alias information
     oldidx = adata.var_names.copy()

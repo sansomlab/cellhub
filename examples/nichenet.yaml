@@ -8,10 +8,8 @@ computing_resources:
 outdir: /path/to/nichenet_results/
 
 download:
-    redownload: false
-    tasks:
-        nichenet_database.pkl: https://zenodo.org/records/17061000/files/nichenet_mouse.pkl
-        nichenet_genealias.csv: https://zenodo.org/records/20395877/files/geneinfo_alias_mouse.csv
+    nichenet_database.pkl: https://zenodo.org/records/17061000/files/nichenet_mouse.pkl
+    nichenet_genealias.csv: https://zenodo.org/records/20395877/files/geneinfo_alias_mouse.csv
 
 analysis:
     h5ad: /path/to/anndata.h5ad
