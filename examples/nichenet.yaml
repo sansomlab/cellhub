@@ -1,0 +1,44 @@
+computing_resources:
+    slurm_account: slurm_account
+    slurm_partition: short
+    threads: 4
+    mem_mb: 16000
+    time: 06:00:00
+
+outdir: /path/to/nichenet_results/
+
+download:
+    species: mouse
+    redownload: false
+
+analysis:
+    h5ad: /path/to/anndata.h5ad
+    # Optional path for the nichenet pickle file
+    pkl: /path/to/nichenet_results/resources/nichenet_mouse.pkl
+    # Optional path for the gene alias csv file
+    als: /path/to/nichenet_results/resources/geneinfo_alias_mouse.csv
+    annotcol: celltype
+    condicol: condition
+    tasks:
+        taskname1:
+            receiver: receiver1
+            senders:
+              - celltype1a
+              - celltype1b
+            condi_oi: treated1
+            condi_ref: control
+            minexp: 0.1
+            minabslfc: 1
+            nligand: 15
+            ntarget: 100
+        taskname2:
+            receiver: receiver2
+            senders:
+              - celltype2a
+              - celltype2b
+            condi_oi: treated2
+            condi_ref: control
+            minexp: 0.1
+            minabslfc: 1
+            nligand: 15
+            ntarget: 100
