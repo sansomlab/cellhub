@@ -8,15 +8,13 @@ computing_resources:
 outdir: /path/to/nichenet_results/
 
 download:
-    species: mouse
     redownload: false
+    tasks:
+        nichenet_database.pkl: https://zenodo.org/records/17061000/files/nichenet_mouse.pkl
+        nichenet_genealias.csv: https://zenodo.org/records/20395877/files/geneinfo_alias_mouse.csv
 
 analysis:
     h5ad: /path/to/anndata.h5ad
-    # Optional path for the nichenet pickle file
-    pkl: /path/to/nichenet_results/resources/nichenet_mouse.pkl
-    # Optional path for the gene alias csv file
-    als: /path/to/nichenet_results/resources/geneinfo_alias_mouse.csv
     annotcol: celltype
     condicol: condition
     tasks:

@@ -4,9 +4,6 @@ import sys
 PYTHON = sys.executable
 print(f"Using Python interpreter: {PYTHON}")
 
-PARDIR = os.path.pardir
-PROJECT_DIR = os.path.join(workflow.basedir, PARDIR, PARDIR, PARDIR)
-
 
 RESOURCES = config["computing_resources"]
 
@@ -23,47 +20,39 @@ rule full:
     localrule: True
 
 
-SPC = DCFG["species"]
-
-
-rule download_resources:
+rule download:
     output:
-        os.path.join(config["outdir"], f"nichenet_{SPC}.pkl"),
-        os.path.join(config["outdir"], f"geneinfo_alias_{SPC}.csv"),
+        os.path.join(config["outdir"], "download", "{fname}"),
     log:
-        os.path.join(config["outdir"], "nichenet_download.log"),
-    localrule: False
-    resources:
-        **RESOURCES,
+        os.path.join(config["outdir"], "download", "{fname}.log"),
+    wildcard_constraints:
+        fname=r"[^/]+\.(pkl|csv)",
+    localrule: True
     params:
-        outdir=config["outdir"],
-        species=DCFG["species"],
-        redownload_cmd="--redownload" if DCFG.get("redownload", False) else "",
+        url2down=lambda wc: DCFG["tasks"][wc.fname],
     shell:
         """
-        {PYTHON:q} -m cellhub.core.nichenet_download \
-            {params.outdir} \
-            --species {params.species} \
-            {params.redownload_cmd} \
-            >{log} 2>&1
+        curl -fL --retry 3 -o {output:q}.part {params.url2down:q} >{log:q} 2>&1
+        mv {output:q}.part {output:q}
         """
 
 
-rule analyse_nichenet:
+rule analyse:
     input:
-        h5adpath=os.path.join(ACFG["h5ad"]),
-        pkl=ACFG.get("pkl", os.path.join(config["outdir"], f"nichenet_{SPC}.pkl")),
-        als=ACFG.get("als", os.path.join(config["outdir"], f"geneinfo_alias_{SPC}.csv")),
+        h5adpath=ACFG["h5ad"],
+        pkl=os.path.join(config["outdir"], "download", "nichenet_database.pkl"),
+        als=os.path.join(config["outdir"], "download", "nichenet_genealias.csv"),
     output:
         os.path.join(config["outdir"], "{taskname}", "nichenet_results.pkl"),
     log:
         os.path.join(config["outdir"], "{taskname}", "nichenet_analysis.log"),
+    wildcard_constraints:
+        taskname=r"[^/]+",
     localrule: False
     resources:
         **RESOURCES,
     params:
         outdir=os.path.join(config["outdir"], "{taskname}"),
-        taskname="{taskname}",
         annotcol=ACFG["annotcol"],
         condicol=ACFG["condicol"],
         receiver=lambda wc: ACFG["tasks"][wc.taskname]["receiver"],
@@ -77,19 +66,19 @@ rule analyse_nichenet:
     shell:
         """
         {PYTHON:q} -m cellhub.core.nichenet_analysis \
-            {input.h5adpath} \
-            {params.outdir} \
-            --pklpath {input.pkl} \
-            --alspath {input.als} \
-            --annotcol {params.annotcol} \
-            --condicol {params.condicol} \
-            --condi-oi {params.condi_oi} \
-            --condi-ref {params.condi_ref} \
-            --receiver {params.receiver} \
-            --senders {params.senders} \
+            {input.h5adpath:q} \
+            {params.outdir:q} \
+            --pklpath {input.pkl:q} \
+            --alspath {input.als:q} \
+            --annotcol {params.annotcol:q} \
+            --condicol {params.condicol:q} \
+            --condi-oi {params.condi_oi:q} \
+            --condi-ref {params.condi_ref:q} \
+            --receiver {params.receiver:q} \
+            --senders {params.senders:q} \
             --minexp {params.minexp} \
             --minabslfc {params.minabslfc} \
             --nligand {params.nligand} \
             --ntarget {params.ntarget} \
-            >{log} 2>&1
+            >{log:q} 2>&1
         """
