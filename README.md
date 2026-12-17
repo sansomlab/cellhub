@@ -132,12 +132,35 @@ cellhub cluster full --jobs 50
 | --- | --- | --- |
 | `--jobs` | Number of jobs submitted in parallel | `1` |
 | `--dry` | Perform a dry run: display the jobs without running them | off |
+| `--executor` | How the jobs are submitted to Slurm: `slurm-drmaa` (through DRMAA) or `slurm` (with `sbatch`) | `slurm-drmaa` |
 | `--local` | Run the jobs on the current machine instead of submitting them to Slurm | off |
 | `--cores` | Number of cores to use on the current machine. This does not limit the jobs submitted to Slurm | all |
 | `-v`, `--version` | Print the installed version and exit | |
 
 Anything after `--` is passed to Snakemake. For example, if a run was killed the directory
 may need to be unlocked with `cellhub cell_qc full -- --unlock`.
+
+### Job submission
+
+Jobs are submitted to Slurm through DRMAA by default, with
+[snakemake-executor-plugin-slurm-drmaa](https://github.com/kir-rescomp/snakemake-executor-plugin-slurm-drmaa).
+This needs the `slurm-drmaa` library. If it is not in a standard location, give its path:
+
+```bash
+export DRMAA_LIBRARY_PATH=/path/to/libdrmaa.so
+```
+
+Where the library is not available, use the Snakemake Slurm plugin instead:
+
+```bash
+cellhub cell_qc full --jobs 20 --executor slurm
+```
+
+The configuration files are the same for both. A run that was started with one can be
+continued with the other.
+
+The output of each job is written to `logs/<rule>/<Slurm job ID>.log` with DRMAA, and to
+`.snakemake/slurm_logs` with `--executor slurm`.
 
 ### Compute resources
 
@@ -157,8 +180,10 @@ resources:
       mem_mb: 50000
 ```
 
-Any resource of the Snakemake Slurm executor plugin can be given for a step, including a
-different `slurm_partition`, or `gres` for a GPU job.
+Other resources can also be given for a step, for example a different `slurm_partition`, or
+`gres` for a GPU job. The names are those of the Snakemake Slurm plugin, and the
+[DRMAA plugin](https://github.com/kir-rescomp/snakemake-executor-plugin-slurm-drmaa#resources)
+lists the ones that it supports.
 
 A valid `slurm_account` is required, unless `--local` is used. It is pre-filled with your
 default Slurm account when the template is written, where this can be determined. The

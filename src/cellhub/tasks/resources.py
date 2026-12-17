@@ -19,8 +19,9 @@ something different are listed under ``steps``, e.g. ::
                 threads: 3
                 mem_mb: 50000
 
-Any resource understood by the Snakemake Slurm executor plugin may be given for
-a step (for example ``slurm_partition`` and ``gres`` for a GPU job).
+Any resource understood by the executor in use (see ``cellhub --help``) may be
+given for a step. Both executors use the same names, for example
+``slurm_partition`` and ``gres`` for a GPU job.
 
 Code
 ====

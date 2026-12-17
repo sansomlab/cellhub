@@ -1,15 +1,17 @@
 """Command line interface of cellhub.
 
 A thin wrapper around Snakemake that locates the packaged workflow files, checks
-the workflow config and submits the jobs to Slurm.
+the workflow config and submits the jobs to Slurm, through DRMAA or directly.
 """
 
 import getpass
+import os
 import shutil
 import subprocess
 import sys
 
 from argparse import ArgumentParser as AP
+from ctypes.util import find_library
 from importlib.resources import files
 from pathlib import Path
 
@@ -26,6 +28,14 @@ RESET = "\033[0m"
 
 PLACEHOLDER_ACCOUNT = "your_slurm_account"
 DEFAULT_PARTITION = "short"
+
+# How the jobs are submitted to Slurm. Both executors read the same resource
+# names, so the workflows and their configs are the same for either of them.
+#   "slurm-drmaa" - through the DRMAA library (snakemake-executor-plugin-slurm-drmaa)
+#   "slurm"       - with sbatch (snakemake-executor-plugin-slurm)
+EXECUTORS = ("slurm-drmaa", "slurm")
+DEFAULT_EXECUTOR = "slurm-drmaa"
+DRMAA_LOG_DIR = "logs"
 
 # Single source of truth for available workflows.
 # The keys are the .smk filenames (without extension) in cellhub/workflow/.
@@ -238,6 +248,22 @@ def validate_slurm(workflow, config):
     return account, partition
 
 
+def check_drmaa_library():
+    """Check that the DRMAA library can be found before Snakemake is invoked."""
+    path = os.environ.get("DRMAA_LIBRARY_PATH")
+    if path and not Path(path).is_file():
+        message = f"DRMAA_LIBRARY_PATH is set to '{path}', which does not exist."
+    elif not path and find_library("drmaa") is None:
+        message = "The DRMAA library was not found."
+    else:
+        return
+    _error(
+        message,
+        "Set DRMAA_LIBRARY_PATH to the location of libdrmaa.so, or use"
+        " '--executor slurm' to submit the jobs without DRMAA.",
+    )
+
+
 def copy_config_file(workflow):
     """Write the config template of the workflow to the current directory."""
     # config files are named config_<workflow>.yaml in the package
@@ -286,9 +312,11 @@ def remove_broken_links(endpoint="api"):
         )
 
 
-def snakemake_command(workflow, task, cores, jobs, dry_run, slurm, extra):
+def snakemake_command(
+    workflow, task, cores, jobs, dry_run, slurm, extra, executor=DEFAULT_EXECUTOR
+):
     """Build the Snakemake command. slurm is (account, partition), or None to
-    run the jobs on the current machine."""
+    run the jobs on the current machine. executor is one of EXECUTORS."""
     cmd = [
         # The interpreter is given explicitly so that the Snakemake of the
         # cellhub environment is always the one that runs.
@@ -312,12 +340,11 @@ def snakemake_command(workflow, task, cores, jobs, dry_run, slurm, extra):
         # requested in the config if the current machine has fewer cores.
         if cores:
             cmd.extend(["--local-cores", str(cores)])
+        cmd.extend(["--executor", executor, "--jobs", str(jobs)])
+        if executor == "slurm-drmaa":
+            cmd.extend(["--slurm-drmaa-log-dir", DRMAA_LOG_DIR])
         cmd.extend(
             [
-                "--executor",
-                "slurm",
-                "--jobs",
-                str(jobs),
                 # The account and partition are supplied as default resources,
                 # which applies them to every submitted job. The values are
                 # quoted because Snakemake evaluates default resources as
@@ -362,6 +389,13 @@ def build_parser():
     )
     p.add_argument("--jobs", default="1", help="Number of parallel jobs to run.")
     p.add_argument(
+        "--executor",
+        choices=EXECUTORS,
+        default=DEFAULT_EXECUTOR,
+        help="How to submit the jobs to Slurm: through DRMAA (slurm-drmaa) or "
+        "directly with sbatch (slurm). Default: %(default)s.",
+    )
+    p.add_argument(
         "--local",
         action="store_true",
         help="Run the jobs on the current machine instead of submitting to Slurm.",
@@ -390,11 +424,20 @@ def main(argv=None):
 
     config = load_config(args.workflow)
     slurm = None if args.local else validate_slurm(args.workflow, config)
+    if slurm and args.executor == "slurm-drmaa" and not args.dry:
+        check_drmaa_library()
 
     remove_broken_links()
 
     cmd = snakemake_command(
-        args.workflow, args.task, args.cores, args.jobs, args.dry, slurm, extra
+        args.workflow,
+        args.task,
+        args.cores,
+        args.jobs,
+        args.dry,
+        slurm,
+        extra,
+        args.executor,
     )
     print("Running command:", " ".join(cmd), flush=True)
 

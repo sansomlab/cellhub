@@ -43,16 +43,44 @@ def test_invalid_account(account, monkeypatch):
         cli.validate_slurm("cell_qc", {"resources": {"slurm_account": account}})
 
 
-def test_slurm_command():
+@pytest.mark.parametrize("executor", cli.EXECUTORS)
+def test_slurm_command(executor):
     cmd = cli.snakemake_command(
-        "cell_qc", "full", None, 10, False, ("kir.prj", "short"), ["--unlock"]
+        "cell_qc", "full", None, 10, False, ("kir.prj", "short"), ["--unlock"], executor
     )
     text = " ".join(cmd)
+    assert cmd[cmd.index("--executor") + 1] == executor
+    assert ("--slurm-drmaa-log-dir" in cmd) == (executor == "slurm-drmaa")
     assert "slurm_account='kir.prj' slurm_partition='short'" in text
     assert "--jobs 10" in text
     # --cores would limit the threads of the submitted jobs
     assert "--cores" not in cmd
     assert cmd[-3:] == ["--unlock", "--", "full"]
+
+
+def test_drmaa_library(tmp_path, monkeypatch, capsys):
+    library = tmp_path / "libdrmaa.so"
+    monkeypatch.setattr(cli, "find_library", lambda name: None)
+    monkeypatch.delenv("DRMAA_LIBRARY_PATH", raising=False)
+    with pytest.raises(SystemExit):
+        cli.check_drmaa_library()
+    monkeypatch.setenv("DRMAA_LIBRARY_PATH", str(library))
+    with pytest.raises(SystemExit):
+        cli.check_drmaa_library()
+    assert capsys.readouterr().out.count("--executor slurm") == 2
+    library.touch()
+    cli.check_drmaa_library()
+
+
+@pytest.mark.parametrize("executor", cli.EXECUTORS)
+def test_dry_run_with_executor(executor, tmp_path, monkeypatch):
+    """Snakemake accepts the options of each executor."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(cli, "get_default_slurm_account", lambda: "kir.prj")
+    monkeypatch.setattr(cli, "get_valid_slurm_accounts", lambda: {"kir.prj"})
+    cli.main(["annotation", "config"])
+    # raises SystemExit if Snakemake fails
+    cli.main(["annotation", "full", "--dry", "--executor", executor])
 
 
 def test_local_command():

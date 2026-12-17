@@ -32,6 +32,8 @@ dependencies = [
     "seaborn",
     "snakemake>=9",
     "snakemake-executor-plugin-slurm",
+    # not on PyPI
+    "snakemake-executor-plugin-slurm-drmaa @ git+https://github.com/kir-rescomp/snakemake-executor-plugin-slurm-drmaa",
     "tables",
     "umap-learn",
 ]
@@ -53,6 +55,10 @@ Documentation = "https://cellhub.readthedocs.io/"
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
+
+[tool.hatch.metadata]
+# needed for the dependency that is installed from GitHub
+allow-direct-references = true
 
 [tool.hatch.version]
 path = "src/cellhub/__init__.py"
