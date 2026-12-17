@@ -1,9 +1,7 @@
-
-threshold:
+# Configuration file of the cellhub dehash workflow
+# =================================================
 
 hto:
-
-  memory: 20000
 
   per_library: False
 
@@ -23,9 +21,24 @@ gmm_demux:
   threshold: 0
 
   # if per_library: True
-  # add the per-library HTO names here and they will be picked up
+  # add the per-library thresholds here and they will be picked up
   # library_id_01: 0.5
   # library_id_02: 0.8
 
   # estimated number of cells for --summary
   ncells: 20000
+
+# Compute resources
+# -----------------
+# The defaults for each job. "mem_mb" is the total memory of the job, and
+# "runtime" is in minutes. Steps that need something different are listed under
+# "steps", where any of the values (including the partition) can be given.
+resources:
+  threads: 1
+  mem_mb: 20000
+  runtime: 240
+  # Slurm account and partition, applied to every job this workflow submits.
+  # The account is mandatory: use a Slurm account you are associated with
+  # (list them with: sacctmgr -nP show assoc user=$USER format=Account).
+  slurm_account: your_slurm_account
+  slurm_partition: short

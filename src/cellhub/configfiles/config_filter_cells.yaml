@@ -1,4 +1,5 @@
-# celldb location
+# Configuration file of the cellhub filter_cells workflow
+# =======================================================
 
 cellhub:
   # The folder containing the cellhub instance
@@ -15,13 +16,17 @@ cell_id_source: cellranger
 # possible values: "cellranger" | "cellbender"
 cell_count_source: cellbender
 
-
-# compute resource options
-# ------------------------
+# Compute resources
+# -----------------
+# The defaults for each job. "mem_mb" is the total memory of the job, and
+# "runtime" is in minutes. Steps that need something different are listed under
+# "steps", where any of the values (including the partition) can be given.
 resources:
-  # Memory options for the different steps
-  memory: 16G
-  ncpu: 1
-  
-
-
+  threads: 1
+  mem_mb: 16000
+  runtime: 120
+  # Slurm account and partition, applied to every job this workflow submits.
+  # The account is mandatory: use a Slurm account you are associated with
+  # (list them with: sacctmgr -nP show assoc user=$USER format=Account).
+  slurm_account: your_slurm_account
+  slurm_partition: short

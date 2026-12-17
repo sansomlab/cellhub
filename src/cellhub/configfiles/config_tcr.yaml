@@ -1,17 +1,35 @@
-#
-# pipeline_tcr.py configuration file
-# ==================================
-#
-
-# General options
-# ---------------
-resources:
-  # Memory options for the different steps
-  memory: 16G
-  cores: 2
+# Configuration file of the cellhub tcr workflow
+# ==============================================
 
 dandelion:
+  # Only use the high confidence contigs?
   high_confidence: True
+  # Pass the meta.csv file, so that the barcodes are labelled with the sample?
   meta: False
-  memory: 32G
-  cores: 16
+  # The path of the dandelion container. If it is not set then the DNDLN environment
+  # variable is used, which is set by the dandelion module.
+  container:
+
+# Compute resources
+# -----------------
+# The defaults for each job. "mem_mb" is the total memory of the job, and
+# "runtime" is in minutes. Steps that need something different are listed under
+# "steps", where any of the values (including the partition) can be given.
+resources:
+  threads: 1
+  mem_mb: 16000
+  runtime: 120
+  # Slurm account and partition, applied to every job this workflow submits.
+  # The account is mandatory: use a Slurm account you are associated with
+  # (list them with: sacctmgr -nP show assoc user=$USER format=Account).
+  slurm_account: your_slurm_account
+  slurm_partition: short
+  steps:
+    scirpyTCR:
+      threads: 2
+    dandelion_preprocessing:
+      threads: 16
+      mem_mb: 32000
+      runtime: 720
+    dandelionTCR:
+      threads: 2

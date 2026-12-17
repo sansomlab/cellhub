@@ -1,27 +1,45 @@
-#
-# Pipeline pipeline_demultiplex.py configuration file
-# ===================================================
-#
+# Configuration file of the cellhub souporcell workflow
+# =====================================================
 
-# Path of reference fasta file, should be of the same species but does not necessarily need to be the exact cellranger reference. e.g. Human /gfs/mirror/genomes/10x/refdata-gex-GRCh38-2020-A/fasta/genome.fa 
+# Path of reference fasta file, should be of the same species but does not necessarily need to be the exact cellranger reference. e.g. Human /gfs/mirror/genomes/10x/refdata-gex-GRCh38-2020-A/fasta/genome.fa
 
-genome-reference: /gpfs3/well/sansom/users/rrl815/work/08_AS_allPB/10x/01_reference_building/gex.ref.dir/tenx-gex/fasta/genome.fa 
+genome-reference:
 
-# Parameters for souporcell 
+# Parameters for souporcell
 # -------------------------------------------
 # If running pipeline from within the container, please provide the path derived from either user-defined or system-defined bind paths in this section.
 souporcell:
-  # ###
+  # Use known genotypes? If True the number of clusters, the vcf file and the sample
+  # names are read from the table below.
   genotype-aware: true
-  # Path of input tsv file, required for genotype-aware demultiplexing. For details of required columns please see the pipeline_souporcell.py documentation
+  # Path of input tsv file. Required. For details of required columns please see the documentation of the workflow
   demultiplex_table: ./demultiplex.tsv
-  
+
   # Path of the souporcell container. Required.
-  container-dir: /gpfs3/well/sansom/users/rrl815/devel/souporcell-202311/souporcell_latest.sif
-  # To read and write files on the host system from within the container, specify bind paths manually. The directories $HOME , /tmp , /proc , /sys , /dev, and $PWD are already among the system-defined bind paths. If the root directory is different in your cluster, please write your root directory here. 
+  container-dir: /path/to/souporcell_latest.sif
+  # To read and write files on the host system from within the container, specify bind paths manually. The directories $HOME , /tmp , /proc , /sys , /dev, and $PWD are already among the system-defined bind paths. If the root directory is different in your cluster, please write your root directory here.
   bind-path: /gpfs3
-  
-  # Number of clusters. Required. 
+
+  # Number of clusters. Required if genotype-aware is False.
   cluster-number: 8
-  # Max threads to use, more threads required if remapping process should be done
-  threads: 10
+
+# Compute resources
+# -----------------
+# The defaults for each job. "mem_mb" is the total memory of the job, and
+# "runtime" is in minutes. Steps that need something different are listed under
+# "steps", where any of the values (including the partition) can be given.
+resources:
+  threads: 1
+  mem_mb: 4000
+  runtime: 60
+  # Slurm account and partition, applied to every job this workflow submits.
+  # The account is mandatory: use a Slurm account you are associated with
+  # (list them with: sacctmgr -nP show assoc user=$USER format=Account).
+  slurm_account: your_slurm_account
+  slurm_partition: short
+  steps:
+    # More threads are required if remapping should be done
+    souporcell:
+      threads: 10
+      mem_mb: 80000
+      runtime: 1440

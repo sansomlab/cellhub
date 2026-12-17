@@ -1,31 +1,35 @@
-#
-# Pipeline pipeline_reference.py configuration file
-# ==================================================
-#
+# Configuration file of the cellhub reference workflow
+# ====================================================
+
 # GEX Reference Generation
 # ---------------
 
 gex:
   build: true
-  gtf_file: /gpfs3/well/sansom/users/rrl815/work/RESOURCE/reference/GRCh38.110.tenx-ref/Homo_sapiens.GRCh38.110.gtf
-  fasta_file: /gpfs3/well/sansom/users/rrl815/work/RESOURCE/reference/GRCh38.110.tenx-ref/Homo_sapiens.GRCh38.dna.primary_assembly.fa
+  # gene annotations
+  gtf_file:
+  # genome sequence
+  fasta_file:
+  # the name of the reference
   genome_name: tenx-gex
-  biotype_options:   --attribute=gene_biotype:protein_coding 
-                   --attribute=gene_biotype:lncRNA 
-                   --attribute=gene_biotype:IG_LV_gene 
-                   --attribute=gene_biotype:IG_V_gene 
-                   --attribute=gene_biotype:IG_V_pseudogene 
-                   --attribute=gene_biotype:IG_D_gene 
-                   --attribute=gene_biotype:IG_J_gene 
-                   --attribute=gene_biotype:IG_J_pseudogene 
-                   --attribute=gene_biotype:IG_C_gene 
-                   --attribute=gene_biotype:IG_C_pseudogene 
-                   --attribute=gene_biotype:TR_V_gene 
-                   --attribute=gene_biotype:TR_V_pseudogene 
-                   --attribute=gene_biotype:TR_D_gene 
-                   --attribute=gene_biotype:TR_J_gene 
-                   --attribute=gene_biotype:TR_J_pseudogene 
-                   --attribute=gene_biotype:TR_C_gene
+  # options for cellranger mkgtf
+  biotype_options: >-
+    --attribute=gene_biotype:protein_coding
+    --attribute=gene_biotype:lncRNA
+    --attribute=gene_biotype:IG_LV_gene
+    --attribute=gene_biotype:IG_V_gene
+    --attribute=gene_biotype:IG_V_pseudogene
+    --attribute=gene_biotype:IG_D_gene
+    --attribute=gene_biotype:IG_J_gene
+    --attribute=gene_biotype:IG_J_pseudogene
+    --attribute=gene_biotype:IG_C_gene
+    --attribute=gene_biotype:IG_C_pseudogene
+    --attribute=gene_biotype:TR_V_gene
+    --attribute=gene_biotype:TR_V_pseudogene
+    --attribute=gene_biotype:TR_D_gene
+    --attribute=gene_biotype:TR_J_gene
+    --attribute=gene_biotype:TR_J_pseudogene
+    --attribute=gene_biotype:TR_C_gene
 
 # V(D)J Reference Generation
 # ---------------
@@ -33,14 +37,26 @@ gex:
 vdj:
   build: true
   genome_name: vdj_IMGT_human
-  fasta_file: /gpfs3/well/sansom/users/rrl815/work/08_AS_allPB/10x/01_reference_building/imgt/vdj_IMGT_human-mkvdjref-input.fasta
-  
-  
-  
-# compute resource options
-# ------------------------
+  # fasta file made by the cellranger fetch-imgt script
+  fasta_file:
+
+
+# Compute resources
+# -----------------
+# The defaults for each job. "mem_mb" is the total memory of the job, and
+# "runtime" is in minutes. Steps that need something different are listed under
+# "steps", where any of the values (including the partition) can be given.
 resources:
-    # Set the number of cores to use 
-    localcores: 8
-    # Set the amount of memory (in GB) to use f
-    localmem: 64
+  threads: 1
+  mem_mb: 4000
+  runtime: 60
+  # Slurm account and partition, applied to every job this workflow submits.
+  # The account is mandatory: use a Slurm account you are associated with
+  # (list them with: sacctmgr -nP show assoc user=$USER format=Account).
+  slurm_account: your_slurm_account
+  slurm_partition: short
+  steps:
+    reference:
+      threads: 8
+      mem_mb: 65536
+      runtime: 720

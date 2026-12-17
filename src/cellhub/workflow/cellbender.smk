@@ -1,357 +1,244 @@
-'''
-======================
-pipeline_cellbender.py
-======================
+"""
+===================
+Workflow cellbender
+===================
 
 Overview
-========
-This pipeline uses CellBender to remove ambient UMI counts.
+--------
 
-Configuration 
+This workflow uses CellBender to remove ambient UMI counts.
+
+
+Configuration
 -------------
-This pipeline is normally run in a seperate e.g. "cellhub_cellbender" directory so that the downstream results can be compared with those from cellranger.
 
-The pipeline requires a configured :file:`pipeline_cellbender.yml` file. A default version can be obtained by executing: ::
+The workflow is normally run in a separate directory, e.g. "cellhub_cellbender", so
+that the downstream results can be compared with those from cellranger.
 
-   cellhub cellbender config
-
-Input
------
-
-The location of the cellhub folder containing the cellranger results that will be used as the input for CellBender is be specified in the "pipeline_cellbender.yml" configuration file. Typically the user will have two parallel "cellhub" instances, e.g.:  
-
-#. "cellhub" <- containing a first cellhub run based on the Cellranger counts (counts registered with "cellhub cellranger make useCounts").
-
-#. "cellhub_cellbender" <- containing a second cellhub run using CellBender to correct the Cellranger counts from the first run (counts registered with "cellhub cellbender make useCounts").
+The workflow requires a configured :file:`cellbender.yaml` file, see
+``cellhub cellbender config``.
 
 
-Running the pipeline
---------------------
+Inputs
+------
 
-It is recommended to run the cellbender task on a gpu queue.
+The location of the cellhub folder with the cellranger results, that are the input
+for CellBender, is specified in the config. Typically the user will have two
+parallel "cellhub" instances, e.g.:
 
-On the University of Oxford's BMRC cluster, this can be achieved with e.g. ::
+#. "cellhub" <- containing a first cellhub run based on the Cellranger counts
+   (counts registered with "cellhub cellranger useCounts").
 
-    cellhub cellbender make cellbender -v5 -p 200 --cluster-queue=short.qg --cluster-options "-l gpu=1,gputype=p100"
+#. "cellhub_cellbender" <- containing a second cellhub run using CellBender to
+   correct the Cellranger counts from the first run (counts registered with
+   "cellhub cellbender useCounts").
 
 
-Pipeline output
-===============
+Use of GPUs
+-----------
 
-The pipeline registers cleaned CellBender h5 files on the local cellhub API. Currently this format is not fully compatible with the 10x h5 format. To work around this a custom loader is used, see the :doc:`cellhub.tasks.h5 module documentation <../tasks/h5>` for more details.
+To run CellBender on a GPU set "cuda: True" in the config, and give the GPU
+partition and resource of the cluster under "resources: steps: cellbender".
 
-Code
-====
 
-'''
+Outputs
+-------
 
-from ruffus import *
-from ruffus.combinatorics import *
-import sys
+The cleaned CellBender h5 and mtx files are registered on the local cellhub API, at
+``api/cellbender``. The h5 format is not fully compatible with the 10x h5 format. To
+work around this a custom loader is used, see :mod:`cellhub.tasks.h5`.
+
+The counts are made available to the downstream workflows, at ``api/counts``, with
+``cellhub cellbender useCounts``.
+
+"""
+
 import os
-from pathlib import Path
-import pandas as pd
-import glob
-from pathlib import Path
 
-from cgatcore import pipeline as P
-import cgatcore.iotools as IOTools
+from snakemake.exceptions import WorkflowError
 
 import cellhub.tasks as T
-
-
-# -------------------------- Pipeline Configuration -------------------------- #
-
-# Override function to collect config files
-P.control.write_config_files = T.write_config_files
-
-# load options from the yml file
-P.parameters.HAVE_INITIALIZED = False
-PARAMS = P.get_parameters(T.get_parameter_file(__file__))
-
-# set the location of the code directory
-PARAMS["cellhub_code_dir"] = Path(__file__).parents[1]
-
-# ------------------------------ Pipeline Tasks ------------------------------ #
-
-
-
-def cellbender_jobs():
-    
-    input_files = glob.glob(os.path.join(PARAMS["cellhub_location"],
-                                  "api/cellranger/",
-                                  "counts/unfiltered/*/h5/",
-                                  "data.h5"))
-    for input_file in input_files:
-
-        sample_id = os.path.basename(Path(input_file).parents[1])
-        
-        yield [input_file,
-               os.path.join("cellbender.dir",
-                            sample_id,
-                            "cellbender.sentinel")]
-
-@follows(mkdir("cellbender.dir"))
-@files(cellbender_jobs)
-def cellbender(infile, outfile):
-    '''
-    This task will run the CellBender command.
-    Please visit cellbender.readthedocs.io for further details.
-    '''
-    
-    t = T.setup(infile, outfile, PARAMS, memory=PARAMS["resources_memory"],
-                cpu=PARAMS["resources_ncpu"])
-    
-    sample = str(os.path.basename(Path(infile).parents[1]))
-    
-    if PARAMS["cellbender_cuda"]:
-        cuda_stat = "--cuda"
-    else:
-        cuda_stat = ""
-        
-    sample_key = "samples_" + sample #
-   
-    expected_cells = PARAMS[sample_key]["expected_cells"]
-    total_droplets = PARAMS[sample_key]["total_droplets_included"]
-    
-
-    # remove path from outfile and log_file 
-    out_file_name = os.path.basename(outfile).replace(".sentinel",".h5")
-    log_file_name = os.path.basename(t.var["log_file"])
-
-    # Formulate and run statement
-    # to avoid clashes between checkpoint files from different samples
-    # we need to cd into the outdir before running cellbender.
-    # by reducing the number of checkpoints and using multiple cpus
-    # we achieve a large speed up in runtime without the use of GPUs.
-    statement = '''cd %(outdir)s;
-                cellbender remove-background
-                 --input=%(infile)s
-                 --output=%(out_file_name)s
-                 --model=%(cellbender_model)s
-                 %(cuda_stat)s
-                 --expected-cells=%(expected_cells)s
-                 --total-droplets-included=%(total_droplets)s
-                 --fpr=%(cellbender_fpr)s
-                 --epochs=%(cellbender_epochs)s
-                 --checkpoint-mins=720
-                 --cpu-threads=%(resources_ncpu)s
-                 --estimator-multiple-cpu
-                 --learning-rate=%(cellbender_learning_rate)s
-                 --low-count-threshold=%(cellbender_low_count_threshold)s
-                 &> %(log_file_name)s;
-              ''' % dict(PARAMS, **t.var, **locals())
-    
-    P.run(statement, **t.resources)
-    IOTools.touch_file(outfile)
-
-
-
-@transform(cellbender,
-           regex(r"cellbender.dir/(.*)/cellbender.sentinel"),
-           r"cellbender.dir/\1/register.h5.sentinel")
-def h5API(infile, outfile):
-    '''
-    Put the h5 files on the API
-
-    Inputs:
-
-        The input cellbender.dir folder layout is:
-
-        unfiltered "outs": ::
-
-            library_id/cellbender.h5
-
-        filtered "outs": ::
-
-            library_id/cellbender_filtered.h5
-
-    '''
-    x = T.api("cellbender")
-
-    out_dir = os.path.dirname(outfile)
-
-    if not os.path.exists(out_dir):
-        os.makedirs(out_dir)
-
-    library_id = infile.split("/")[1]
-
-    h5_template = {"h5": {"path":"path/to/barcodes.tsv",
-                          "format": "h5",
-                          "link_name": "data.h5",
-                          "description": "Cellbender h5 count file"}
-                     }
-
-    # 1. deal with unfiltered count data
-    h5_location = os.path.join("cellbender.dir", library_id,
-                                "cellbender.h5")
-
-    h5_x = h5_template.copy()
-    h5_x["h5"]["path"] = h5_location
-
-    x.define_dataset(analysis_name="counts",
-                     data_subset="unfiltered",
-                     data_id=library_id,
-                     data_format="h5",
-                     file_set=h5_x,
-                     analysis_description="Cellbender h5 file")
-
-
-    x.register_dataset()
-
-    # 2. deal with per sample libraries
-    h5_location = os.path.join("cellbender.dir",
-                               library_id,
-                               "cellbender_filtered.h5")
-
-    h5_x = h5_template.copy()
-    h5_x["h5"]["path"] = h5_location
-
-    x.define_dataset(analysis_name="counts",
-                        data_subset="filtered",
-                        data_id=library_id,
-                        data_format="h5",
-                        file_set=h5_x,
-                        analysis_description="Cellbender h5 file")
-
-    x.register_dataset()
-
-    IOTools.touch_file(outfile)
-
-
-
-@transform(cellbender,
-           regex(r"cellbender.dir/(.*)/cellbender.sentinel"),
-           r"cellbender.dir/\1/mtx.sentinel")
-def mtx(infile, outfile):
-    '''
-        Convert cellbender h5 to mtx format
-    '''
-
-    t = T.setup(infile, outfile, PARAMS, memory=PARAMS["resources_memory"],
-                cpu=PARAMS["resources_ncpu"])
-        
-    statements = []
-    
-    to_process = {"filtered": "cellbender_filtered.h5",
-                  "unfiltered": "cellbender.h5"}
-    
-    for type, path in to_process.items():
-    
-        h5 = os.path.join(t.outdir, path)    
-        mtx_dir = os.path.join(t.outdir, type)
-        
-        log_name = t.log_file.replace("mtx", "mtx." + type)
-    
-        # Formulate and run statement
-        stat = '''python %(cellhub_code_dir)s/python/export_mtx_from_h5.py
-                       --h5=%(h5)s
-                       --mtx_dir=%(mtx_dir)s
-                     &> %(log_name)s
-                    ''' % dict(PARAMS, **t.var, **locals())
-                    
-        statements.append(stat)
-    
-    P.run(statements, **t.resources)
-
-    IOTools.touch_file(outfile)
-
-
-@transform(mtx,
-           regex(r"cellbender.dir/(.*)/mtx.sentinel"),
-           r"cellbender.dir/\1/register.mtx.sentinel")
-def mtxAPI(infile, outfile):
-    '''
-    Put the mtx files on the API
-
-    Inputs:
-
-        The input cellbender.dir folder layout is:
-
-        unfiltered "outs": ::
-
-            library_id/cellbender.h5
-
-        filtered "outs": ::
-
-            library_id/cellbender_filtered.h5
-
-    '''
-    x = T.api("cellbender")
-
-    out_dir = os.path.dirname(outfile)
-
-    if not os.path.exists(out_dir):
-        os.makedirs(out_dir)
-
-    library_id = infile.split("/")[1]
-
-    mtx_template = {"barcodes": {"path":"path/to/barcodes.tsv",
-                                 "format": "tsv",
-                                 "description": "cell barcode file"},
-                    "features": {"path":"path/to/features.tsv",
-                                  "format": "tsv",
-                                  "description": "features file"},
-                     "matrix": {"path":"path/to/matrix.mtx",
-                                 "format": "market-matrix",
-                                 "description": "Market matrix file"}
-                     }
-    
-    to_register = {"unfiltered": os.path.join(out_dir, "unfiltered"),
-                   "filtered": os.path.join(out_dir, "filtered")}
-    
-    for subset, mtx_loc in to_register.items():
-
-        if os.path.exists(mtx_loc):
-
-            mtx_x = mtx_template.copy()
-            mtx_x["barcodes"]["path"] = os.path.join(mtx_loc, "barcodes.tsv.gz")
-            mtx_x["features"]["path"] = os.path.join(mtx_loc, "features.tsv.gz")
-            mtx_x["matrix"]["path"] =  os.path.join(mtx_loc, "matrix.mtx.gz")
-
-            x.define_dataset(analysis_name="counts",
-                             data_subset=subset,
-                             data_id=library_id,
-                             data_format="mtx",
-                             file_set=mtx_x,
-                             analysis_description="Cellbender count GEX output")
-
-            x.register_dataset()
-
-    IOTools.touch_file(outfile)
-    
-
-# -------------------------- Generic pipeline tasks -------------------------- #
-
-
-@follows(h5API, mtxAPI)
-def full():
-    '''
-    Run the full pipeline.
-    '''
-    pass
-    
-    
-@follows(mtxAPI, h5API)
-@files(None,"use.cellbender.sentinel")
-def useCounts(infile, outfile):
-    '''
-        Set the cellbender counts as the source for downstream analysis.
-        This task is not run by default.
-    '''
-    
-    if os.path.exists("api/counts"):
-        raise ValueError("Counts have already been registered to the API")
-
-    else:
-        os.symlink("cellbender/counts", "api/counts")
-
-
-def main(argv=None):
-    if argv is None:
-        argv = sys.argv
-    P.main(argv)
-
-
-if __name__ == "__main__":
-    sys.exit(P.main(sys.argv))
+from cellhub.tasks import PYTHON, SCRIPTS
+
+RES = T.job_resources(config)
+
+H5 = os.path.join(
+    config["cellhub"]["location"],
+    "api/cellranger/counts/unfiltered/{library_id}/h5/data.h5",
+)
+LIBRARIES = T.find_ids(H5.format(library_id="*"))
+
+if not LIBRARIES:
+    raise WorkflowError("No input files found at " + H5.format(library_id="*"))
+
+CELLBENDER = config["cellbender"]
+SAMPLES = config.get("samples") or {}
+
+H5_FILES = {"filtered": "cellbender_filtered.h5", "unfiltered": "cellbender.h5"}
+
+
+def sample_parameter(key):
+    """Look up a parameter that has to be set for each of the libraries"""
+
+    def lookup(wildcards):
+        value = (SAMPLES.get(wildcards.library_id) or {}).get(key)
+        if value is None:
+            raise WorkflowError(
+                f"'{key}' is not set for '{wildcards.library_id}' under"
+                " 'samples' in cellbender.yaml"
+            )
+        return value
+
+    return lookup
+
+
+wildcard_constraints:
+    library_id=r"[^/]+",
+    subset="filtered|unfiltered",
+
+
+# -------------------------------- Targets ---------------------------------- #
+
+
+rule full:
+    input:
+        expand(
+            "api/cellbender/counts/{subset}/{library_id}/{data_format}/manifest.yml",
+            subset=H5_FILES,
+            library_id=LIBRARIES,
+            data_format=["h5", "mtx"],
+        ),
+    localrule: True
+
+
+rule useCounts:
+    """Set the cellbender counts as the source for the downstream analysis.
+    This is not run by default. There is no output, so that it runs whenever it is
+    requested."""
+    input:
+        rules.full.input,
+    localrule: True
+    run:
+        T.use_counts("cellbender")
+
+
+# -------------------------------- CellBender ------------------------------- #
+
+
+rule cellbender:
+    """Run CellBender, see cellbender.readthedocs.io for further details.
+
+    The command is run in the folder of the library to avoid clashes between the
+    checkpoint files of different libraries. By reducing the number of checkpoints
+    and using multiple cpus a large speed up of the runtime is achieved without
+    the use of GPUs."""
+    input:
+        H5,
+    output:
+        "cellbender.dir/{library_id}/cellbender.h5",
+        "cellbender.dir/{library_id}/cellbender_filtered.h5",
+    log:
+        "cellbender.dir/{library_id}/cellbender.log",
+    params:
+        h5=lambda wildcards, input: os.path.abspath(input[0]),
+        outdir="cellbender.dir/{library_id}",
+        model=CELLBENDER["model"],
+        cuda="--cuda" if CELLBENDER.get("cuda") else "",
+        expected_cells=sample_parameter("expected_cells"),
+        total_droplets=sample_parameter("total_droplets_included"),
+        fpr=CELLBENDER["fpr"],
+        epochs=CELLBENDER["epochs"],
+        learning_rate=CELLBENDER["learning_rate"],
+        low_count_threshold=CELLBENDER["low_count_threshold"],
+    threads: RES.threads("cellbender")
+    resources:
+        **RES.get("cellbender"),
+    shell:
+        """
+        cd {params.outdir}
+        cellbender remove-background \
+            --input={params.h5} \
+            --output=cellbender.h5 \
+            --model={params.model} \
+            {params.cuda} \
+            --expected-cells={params.expected_cells} \
+            --total-droplets-included={params.total_droplets} \
+            --fpr={params.fpr} \
+            --epochs={params.epochs} \
+            --checkpoint-mins=720 \
+            --cpu-threads={threads} \
+            --estimator-multiple-cpu \
+            --learning-rate={params.learning_rate} \
+            --low-count-threshold={params.low_count_threshold} \
+            &> cellbender.log
+        """
+
+
+rule mtx:
+    """Convert the cellbender h5 files to mtx format"""
+    input:
+        lambda wildcards: "cellbender.dir/{library_id}/" + H5_FILES[wildcards.subset],
+    output:
+        expand(
+            "cellbender.dir/{{library_id}}/{{subset}}/{file}", file=T.MTX_FILES
+        ),
+    log:
+        "cellbender.dir/{library_id}/mtx.{subset}.log",
+    params:
+        mtx_dir="cellbender.dir/{library_id}/{subset}",
+    threads: RES.threads("mtx")
+    resources:
+        **RES.get("mtx"),
+    shell:
+        """
+        {PYTHON} {SCRIPTS}/export_mtx_from_h5.py \
+            --h5={input} \
+            --mtx_dir={params.mtx_dir} \
+            &> {log}
+        """
+
+
+# ----------------------------------- API ----------------------------------- #
+
+
+rule h5API:
+    """Register the h5 files on the API"""
+    input:
+        lambda wildcards: "cellbender.dir/{library_id}/" + H5_FILES[wildcards.subset],
+    output:
+        "api/cellbender/counts/{subset}/{library_id}/h5/manifest.yml",
+        "api/cellbender/counts/{subset}/{library_id}/h5/data.h5",
+    localrule: True
+    run:
+        T.register_file(
+            "cellbender",
+            wildcards.library_id,
+            "h5",
+            input[0],
+            file_format="h5",
+            link_name="data.h5",
+            data_subset=wildcards.subset,
+            data_format="h5",
+            file_description="Cellbender h5 count file",
+        )
+
+
+rule mtxAPI:
+    """Register the mtx files on the API"""
+    input:
+        rules.mtx.output,
+    output:
+        "api/cellbender/counts/{subset}/{library_id}/mtx/manifest.yml",
+        expand(
+            "api/cellbender/counts/{{subset}}/{{library_id}}/mtx/{file}",
+            file=T.MTX_FILES,
+        ),
+    localrule: True
+    run:
+        T.register_mtx(
+            "cellbender",
+            wildcards.library_id,
+            os.path.dirname(input[0]),
+            data_subset=wildcards.subset,
+            description="Cellbender count GEX output",
+        )

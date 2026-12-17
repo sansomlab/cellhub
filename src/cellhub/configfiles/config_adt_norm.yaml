@@ -1,8 +1,9 @@
-# pipeline_adt_norm.py configuration file
-# =========================================
+# Configuration file of the cellhub adt_norm workflow
+# ===================================================
 
-# General options
-# ---------------
+# The location of the count matrices, which need to be separated by modality:
+#   <source>/{ADT,GEX}/{unfiltered,filtered}/<library_id>/mtx/
+source: api/cellranger.multi
 
 # Cell barcodes to consider
 # Pass GEX-based QC thresholds [Required]
@@ -13,8 +14,8 @@ qc_barcode: fetch.cells.dir/GEX.mtx.full.dir/barcodes.tsv.gz
 rm_feat: None
 
 # Background vs cell seq-depth thresholds
-# based on detected gene/feature depth 
-# log10 scale             [Optional]  
+# based on detected gene/feature depth
+# log10 scale             [Optional]
 dsb:
     background:
         # log10 ADT count threshold
@@ -22,8 +23,8 @@ dsb:
         counts:
             min:
             max:
-        # number of GEX genes detected 
-        # (e.g. min=10, max=190) 
+        # number of GEX genes detected
+        # (e.g. min=10, max=190)
         feats:
             min:
             max:
@@ -39,11 +40,17 @@ dsb:
             min:
             max:
 
-# compute resource options
-# ------------------------
+# Compute resources
+# -----------------
+# The defaults for each job. "mem_mb" is the total memory of the job, and
+# "runtime" is in minutes. Steps that need something different are listed under
+# "steps", where any of the values (including the partition) can be given.
 resources:
-# job memory for tasks; use this in combination with nslots
-# if no slots with memory pre-assigned; 'none' | e.g. 16G (x nslots)
-    job_memory: none
-# number of job threads/slots
-    threads: 1
+  threads: 1
+  mem_mb: 16000
+  runtime: 120
+  # Slurm account and partition, applied to every job this workflow submits.
+  # The account is mandatory: use a Slurm account you are associated with
+  # (list them with: sacctmgr -nP show assoc user=$USER format=Account).
+  slurm_account: your_slurm_account
+  slurm_partition: short
