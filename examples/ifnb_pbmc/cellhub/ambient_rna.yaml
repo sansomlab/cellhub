@@ -1,0 +1,27 @@
+# Configuration file of the cellhub ambient_rna workflow
+# ======================================================
+
+# Ambient RNA options
+# ------------------------
+ambientRNA:
+    # Maximum UMI count threshold to define an ambient droplet
+    umi: 100
+
+# Path to a file with a list of barcodes to exclude (without the "-1" suffix).
+# Optional.
+excludelist:
+
+# Compute resources
+# -----------------
+# The defaults for each job. "mem_mb" is the total memory of the job, and
+# "runtime" is in minutes. Steps that need something different are listed under
+# "steps", where any of the values (including the partition) can be given.
+resources:
+  threads: 6
+  mem_mb: 24000
+  runtime: 240
+  # Slurm account and partition, applied to every job this workflow submits.
+  # The account is mandatory: use a Slurm account you are associated with
+  # (list them with: sacctmgr -nP show assoc user=$USER format=Account).
+  slurm_account: your_slurm_account
+  slurm_partition: short

@@ -1,0 +1,45 @@
+# Configuration file of the cellhub fetch_cells workflow
+# ======================================================
+
+cellhub:
+  # The folder containing the cellhub instance
+  # from which we wish to retrieve the cells.
+  location: ../cellhub
+
+  # The query is executed against the "final" view of the
+  # cell hub sqlite database.
+  # - The fields retrieved must include "barcode_id".
+  # - All fields retrieved are parsed into a metadata file
+  #   for the downstream analysis.
+  sql_query: >-
+    select * from final
+    where pct_mitochondrial < 10
+    and ngenes > 200;
+
+
+# Specify the feature_type to retrieve
+# either "ALL", "GEX" (for Gene Expression) or "ADT" (for Antibody Capture)
+feature_type: ALL
+
+# Number of cells to be randomly drawn
+# or "all"
+#
+sample: all
+
+# The seed for the random draw
+sample_seed: 0
+
+# Compute resources
+# -----------------
+# The defaults for each job. "mem_mb" is the total memory of the job, and
+# "runtime" is in minutes. Steps that need something different are listed under
+# "steps", where any of the values (including the partition) can be given.
+resources:
+  threads: 1
+  mem_mb: 16000
+  runtime: 120
+  # Slurm account and partition, applied to every job this workflow submits.
+  # The account is mandatory: use a Slurm account you are associated with
+  # (list them with: sacctmgr -nP show assoc user=$USER format=Account).
+  slurm_account: your_slurm_account
+  slurm_partition: short

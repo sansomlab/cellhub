@@ -1,7 +1,5 @@
-#
-# Pipeline pipeline_cluster.py configuration file
-# ==============================================
-#
+# Configuration file of the cellhub cluster workflow
+# ==================================================
 
 # General options
 # ---------------
@@ -13,7 +11,7 @@ projectname: 10x single cell analysis
 author: Sansom group
 
 # The source data
-# The pipeline starts from an anndata object
+# The workflow starts from an anndata object
 source:
   # TODO: automatically detect from cellhub.
   # Choices: 'hs' (for human) | 'mm' (for mouse)
@@ -34,7 +32,7 @@ source:
   # this must exist in the source annadata obsm
   # e.g. for source_anndata.obsm["X_pca"] set to "pca"
   rdim_name: pca_harmony
-  
+
   # The matrix to be used for making the heatmaps
   # "X" or "log1p"
   # if "log1p" is passed the values will be z-scored
@@ -42,34 +40,7 @@ source:
   # (all other plots are made from the "log1p" matrix)
   heatmap_matrix: X
 
-# compute resource options
-# ------------------------
-resources:
-  # Number of cores used for parallel jobs
-  # (ScaleData and JackStraw)
-  numcores: 12
-
-  memory_min: 8G
-  # Memory options for the different steps
-  # Memory_low is used for tasks: velocity,
-  # characteriseClusterMarkers*, plotMarkerNumbers*,
-  # clustree, plotTSNEPerplexities, getGenesetAnnotation,
-  # aggregateUMIsPseudobulks
-  memory_low: 8G
-  # Memory_standard is used if not further specified
-  memory_standard: 16G
-  # Memory_high is used for tasks: findMarkers, summariseMarkers,
-  # diffusionMap
-  memory_high: 32G
-  #
-  # Is memory allocated by core on the cluster?
-  # If not, set to "False"
-  # If true, set to the integer value of the avaliable
-  #    memory/core, e.g. 16 for 16GB.
-  mempercore: 16
-
-
-# Chose whether to run the optional tasks
+# Choose whether to run the optional tasks
 # ---------------------------------------
 # True | False
 run:
@@ -80,23 +51,6 @@ run:
   genesets: True
   singleR: True
 
-# Give the pipeline a head start?
-# --------------------------------
-#
-# whenever possible to save time and disk space
-# we should link in previous  outputs rather than
-# re-computing them unnecessarily
-
-headstart:
-
-  # the path to a previous pipeline run
-  # False | /path/to/run
-  path: False
-
-  # Link in the annotation?
-  # True | False
-  annotation: False
-
 # Run specifications
 # ------------------
 # - Parameters in "runspecs" accept comma separated lists of arguments
@@ -104,32 +58,27 @@ headstart:
 
 runspecs:
 
-  # Number(s) of components of the reduced dimension space to use 
+  # Number(s) of components of the reduced dimension space to use
   n_components: 20
 
   # Clustering resolution(s)
   cluster_resolutions: 0.6,1
 
-  # To manually specify cluster assignments set to True
-  # - Manual cluster assignmets should be provided as sample_name.cluster_ids.rds file(s)
-  # - one per sample must be present in the run directory
-  # - the .rds files should contained a name vector of cell barcodes (names) and clusters (values)
+  # To use predefined clusters, set to the path of a tsv file with the columns
+  # "barcode_id" and "cluster_id" (an integer). Otherwise: False
+  # - These are analysed in addition to the clustering resolutions (if any)
   predefined_clusters: False
-
-  # Runs to skip (comma separated list of subfolders within each sample directory)
-  skip:
 
 # Nearest neighbor parameters
 # --------------------------
 neighbors:
 
-  # scanpy | hnsw
+  # scanpy | hnsw | precomputed
+  # if precomputed -> adata file needs to have neighbors to read
   method: hnsw
 
-  # for hnsw
-  threads: 4
-
-  # for hnsw
+  # for hnsw: use more than one thread. This is faster, but the result is not exactly
+  # reproducible. The number of threads is set at the end of this file.
   full_speed: False
 
   # The number of neighbors to use when constructing the nearest neighbor graph
@@ -184,11 +133,10 @@ cluster:
 # ncol: number of columns for facets
 #
 # for a full list of the options supported please see the
-# R/plot_group_numbers.R script
+# R/scripts/cluster_plot_group_numbers.R script
 #
 
-# Note: (i) in labels % symbols must be escaped as %%
-#       (ii) use of "_" and "%" in titles is not supported (even if escaped!).
+# Note: use of "_" and "%" in titles is not supported (even if escaped!).
 #
 
 summaries:
@@ -208,7 +156,7 @@ summaries:
     height: 4
 
   pct_cells_by_cluster:
-    title: Percentate of cells by cluster
+    title: Percentage of cells by cluster
     group: cluster
     subgroup: None
     replicate: None
@@ -217,7 +165,7 @@ summaries:
     facet: False
     freey: False
     xlab: cluster
-    ylab: cells (%%)
+    ylab: cells (%)
     width: 8
     height: 4
 
@@ -257,7 +205,6 @@ summaries:
     ncol: 5
 
 
-
 # Plotting parameters
 # -------------------
 
@@ -292,34 +239,6 @@ plot:
   # fast plotting of large datasets use '.'
   pointpch: 16
 
-  # maximum number of cells to draw (for gene expression plots)
-  maxcells: 200000
-
-  # violin point size
-  vpointsize: 0.1
-
-  # violin number of columns
-  vncol: 4
-  vnrow: 3
-
-
-# tSNE parameters
-# ---------------
-
-tsne:
-  # Whether or not to make the tSNE plot
-  # generally UMAP is superior so this is no longer necesary to run.
-  run: False
-  # Specify up to 9 different values of the perplexity parameters to test
-  # Only values strictly less than `floor(ncells/5)` will be considered
-  perplexities: 5,10,20,30,50,100
-  # A single perplexity value used for downstream plotting and analysis
-  perplexity: 30
-  maxiter: 10000
-  # Choices: True|False
-  fast: True
-
-
 # UMAP parameters
 # ----------------
 
@@ -334,32 +253,10 @@ umap:
   mindist: 0.5
 
 
-
-# PAGA parameters
-# ---------------
-
-paga:
-
-  # K is the number of neighbors used to compute the nearest neighbors in scanpy
-  k: 20
-
-# Known marker genes
-# ------------------
-
-knownmarkers:
-
-  # Sets of genes that are specified here will be included in the
-  # main report as violin plots.
-  #
-  # tab-delimited .txt files with columns:
-  # gene_id, gene, group
-  file:
-
 # FindMarkers parameters
 # ----------------------
 
 markers:
-    numcores: 1
     # Differential expression testing method(s)
     # Choices are as supported by scanpy e.g. : 't-test'|'wilcox'
     # It is recommended to use t-test for data exploration and
@@ -370,48 +267,23 @@ markers:
     pseudocount: 0.1
 
     # log fold change threshold below which markers
-    # will not be tested for significance - should be set 
+    # will not be tested for significance - should be set
     # with regard to the choice of pseudocount!
     min_fc: 1.5
-    
+
     # Only test genes that are detected in a minimum fraction of min.pct cells
     # (see min.pct=...)
     min_pct: 0.1
-
-    # the slot to use for the top marker heatmap.
-    # (if "scale.data" is missing, "data" will be used)
-    # if data is used, row z-scores are plotted.
-    # heatmap_slot: scale.data
-
-    # maxcellsperident: 50000
-    #
 
     # Conserved cluster marker identification (optional)
     # -------------------------------------------------
     # Identify conserved cluster markers
     conserved: True
 
-    # Set the below to a colname in seurat@metadata
+    # Set the below to a colname in the obs of the anndata
     # to find cluster markers that are conserved
     # across all levels of this factor
     conserved_factor: condition
-
-    conserved_padj: 0.05
-
-    # Conserved differential expression between conditions  (optional)
-    # ---------------------------------------------------------------
-
-    # Identify conserved differences between conditions (within-cluster)
-    conserved_between: False
-
-    # Set the below to a colname in seurat@metadata
-    # to find gene expression differences that are conserved
-    # between condition across all levels of this factor
-    # (it should be orthogonal to "between_testfactor")
-    conserved_between_factor: none
-
-    conserved_between_padj: 0.05
-
 
 # Geneset over-representation analysis
 # ------------------------------------
@@ -419,7 +291,7 @@ markers:
 
 genesets:
 
-  # Marker adjusted p-value threshold for it to be included in the geneset analysis (genesetAnalysis.R)
+  # Marker adjusted p-value threshold for it to be included in the geneset analysis
   # This value will also be used in the geneset analysis for within cluster DE
   marker_adjpthreshold: 0.1
 
@@ -489,26 +361,53 @@ gmt_celltype_files:
 
 cellxgene:
 
-  # The 'umap_mindist' parameter is used to select the umap layout. 
-  
+  # The 'umap_mindist' parameter is used to select the umap layout.
+
   # The columns in the obs to be included (if present) in the object
   # supply as comma seperated list
   # default 'all'
   obs: all
-  
+
   # The prefered cluster resolution can be set here or left to 'all'
   resolution: all
-  
+
   # factors by which to facet the umap layouts
   # faceting by up to 2 factors is supported
-  # (supply multiple factors as comma-seperated list 
+  # (supply multiple factors as comma-seperated list
   # e.g. 'condition,replicate')
   # default: None
   facet_umap_x: condition
   facet_umap_y: None
-  
+
   # a factor by which to split the clusters by
   # only one factor may be specified
   # default: None
   cluster_split: None
-  
+
+# Compute resources
+# -----------------
+# The defaults for each job. "mem_mb" is the total memory of the job, and
+# "runtime" is in minutes. Steps that need something different are listed under
+# "steps", where any of the values (including the partition) can be given.
+resources:
+  threads: 1
+  mem_mb: 4000
+  runtime: 60
+  # Slurm account and partition, applied to every job this workflow submits.
+  # The account is mandatory: use a Slurm account you are associated with
+  # (list them with: sacctmgr -nP show assoc user=$USER format=Account).
+  slurm_account: your_slurm_account
+  slurm_partition: short
+  steps:
+    # Most of the rules use one of these three settings
+    low:
+      mem_mb: 8000
+    standard:
+      mem_mb: 16000
+      runtime: 120
+    high:
+      mem_mb: 64000
+      runtime: 480
+    # Any of the rules can be given its own settings. These take precedence.
+    neighbourGraph:
+      threads: 4

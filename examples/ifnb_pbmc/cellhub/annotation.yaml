@@ -1,0 +1,42 @@
+# Configuration file of the cellhub annotation workflow
+# =====================================================
+
+# Gene annotations
+# ----------------
+
+annotation:
+    # Species
+    # Used to obtain gene annotations for gene set analyses
+    # Choices: 'hs' (for human) | 'mm' (for mouse)
+    species: hs
+
+    # Release of Ensembl gene annotations
+    # Choices: 'latest' or a specific number, e.g. 89,90 etc
+    # ** This should be set to match the version used to build
+    #    the 10x references. The current 10x references (2020A)
+    #    use ensembl 98 **
+    ensembl_release: 98
+
+    # The ensembl host to use
+    # When set to "default" the default host of the biomaRt package will be used.
+    # The default biomaRt host is currently "www.ensembl.org".
+    # If the default host is down try e.g. "uswest.ensembl.org" or "useast.ensembl.org"
+    ensembl_host: default
+
+# Compute resources
+# -----------------
+# The defaults for each job. "mem_mb" is the total memory of the job, and
+# "runtime" is in minutes. Steps that need something different are listed under
+# "steps", where any of the values (including the partition) can be given.
+#
+# The download steps run on the machine where the workflow is started, as compute
+# nodes often do not have internet access.
+resources:
+  threads: 1
+  mem_mb: 4000
+  runtime: 60
+  # Slurm account and partition, applied to every job this workflow submits.
+  # The account is mandatory: use a Slurm account you are associated with
+  # (list them with: sacctmgr -nP show assoc user=$USER format=Account).
+  slurm_account: your_slurm_account
+  slurm_partition: short

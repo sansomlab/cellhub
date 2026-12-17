@@ -1,0 +1,22 @@
+# Configuration file of the cellhub emptydrops workflow
+# =====================================================
+
+emptydrops:
+  # FDR to use for definition of non-empty droplet
+  # based on emptyDrops output
+  FDR: 0.001
+
+# Compute resources
+# -----------------
+# The defaults for each job. "mem_mb" is the total memory of the job, and
+# "runtime" is in minutes. Steps that need something different are listed under
+# "steps", where any of the values (including the partition) can be given.
+resources:
+  threads: 2
+  mem_mb: 10000
+  runtime: 240
+  # Slurm account and partition, applied to every job this workflow submits.
+  # The account is mandatory: use a Slurm account you are associated with
+  # (list them with: sacctmgr -nP show assoc user=$USER format=Account).
+  slurm_account: your_slurm_account
+  slurm_partition: short
