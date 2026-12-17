@@ -15,7 +15,7 @@ stopifnot(
 option_list <- list(
     make_option(c("--genesetdir"), default="none",
                 help="directory containing the genesets to aggregate"),
-    make_option(c("--clusters"), type="integer", default=0,
+    make_option(c("--clusters"), default="none",
                 help="text file containing the cluster ids"),
     make_option(c("--pvaluethreshold"),type="double",default=0.05,
                 help="p value threshold for filtering sets"),

@@ -2,7 +2,7 @@
 dehash.py
 =========
 
-Helper functions for pipeline_dehash.py
+Helper functions for the dehash workflow
 
 code
 ====

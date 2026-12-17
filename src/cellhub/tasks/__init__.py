@@ -1,29 +1,25 @@
 '''
-tasks.py
-========
+tasks
+=====
 
-The :mod:`tasks` module contains helper functions for pipeline tasks.
+Helper functions and classes used by the cellhub workflows.
 
-Core components:
+Core components (available directly from ``cellhub.tasks``):
 
-* `parameters`_
-* `setup`_
-* `api`_
+* :mod:`cellhub.tasks.paths` - locations of the packaged scripts
+* :mod:`cellhub.tasks.resources` - Slurm/Snakemake resources for each rule
+* :mod:`cellhub.tasks.api` - registration of outputs on the cellhub API
+* :mod:`cellhub.tasks.tables` - table concatenation and config helpers
 
-Pipeline specific components:
+Workflow-specific components:
 
-* `cellbender`_
-* `celldb`_
-* `cellranger`_
-* `cellxgene`_
-* `cluster`_
-* `dehash`_
-
+* :mod:`cellhub.tasks.samples` - sample and library tables (cellranger)
+* :mod:`cellhub.tasks.celldb` - the cell database (celldb)
+* :mod:`cellhub.tasks.cluster`, :mod:`cellhub.tasks.report` - cluster reports
+* :mod:`cellhub.tasks.cellxgene`, :mod:`cellhub.tasks.h5` - file conversion
 '''
 
-
-# import core submodules into top-level namespace
-
-from cellhub.tasks.setup import *
-from cellhub.tasks.parameters import *
 from cellhub.tasks.api import *
+from cellhub.tasks.paths import *
+from cellhub.tasks.resources import *
+from cellhub.tasks.tables import *

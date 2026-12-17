@@ -140,7 +140,7 @@ class samples():
             raise ValueError("Sample and path aggregation failed, check input files.")
         
         fastq_path = x["fastq_path"].values[0]
-        # check that the fastq paths are different (see note in pipeline_cellranger.py)
+        # check that the fastq paths are different (see note in the cellranger workflow)
         fqps = [x.strip() for x in fastq_path.split(",")]
         
         if feature_type in ["VDJ-T", "VDJ-B"]:
@@ -150,7 +150,7 @@ class samples():
                 raise ValueError("Duplicate FASTQ paths detected for data from different"
                                  " flow cells. This is not supported by the 'cellranger vdj' command." 
                                  " VDJ data from different flow cells must be arranged in different" 
-                                 " folders. See note in pipeline_cellranger.py")
+                                 " folders. See note in the cellranger workflow")
 
         sample = x["sample"].values[0]
         
@@ -200,37 +200,24 @@ class samples():
                     ]))
         
 
-    def write_csv(self, library_id, outfile_path):
-        '''Return a Libraries CSV file for pipeline cellranger count
-           in format:
-           
+    def libraries_csv(self, library_id):
+        '''Return the content of the libraries CSV file for cellranger count,
+           in the format:
+
            fastqs,sample,library_type
             /opt/foo/,GEX_sample1,Gene Expression
             /opt/bar/,GEX_sample1,Gene Expression
             /opt/foo/,Ab_sample1,Antibody Capture
             /opt/foo/,CRISPR_sample1,CRISPR Guide Capture
-            
+
             see: https://support.10xgenomics.com/single-cell-gene-expression/software/pipelines/latest/using/feature-bc-analysis#libraries-csv
         '''
-        
+
         out = self.libs[self.libs["library_id"]==library_id]
-        
+
         out = out[out["feature_type"].isin(self.known_feature_library_types)]
-        
+
         out = out[["fastq_path", "sample","feature_type"]]
         out.columns = ["fastqs","sample","library_type"]
-        
-        out.to_csv(outfile_path, index=False, sep=",")
-        
-    #def library_parameters(self, library_id):
-    
-        
-    
-            
 
-    
-    
-        
-
-
-
+        return out.to_csv(index=False, sep=",")

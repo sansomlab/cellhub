@@ -4,11 +4,7 @@ import yaml
 import logging
 import argparse
 from pathlib import Path
-import shutil
-#from shutil import copyfile
-from types import SimpleNamespace
-from cgatcore import pipeline as P
-#import cellhub.tasks.TASK as TASK
+from cellhub.tasks import REPORTS
 
 # ########################################################################### #
 # ###################### Set up the logging ################################# #
@@ -28,6 +24,8 @@ L.setLevel(logging.INFO)
 
 
 parser = argparse.ArgumentParser()
+parser.add_argument("--config", default="cluster.yaml", type=str,
+                    help="the config of the cluster workflow")
 parser.add_argument("--latexvars", default=None, type=str,
                     help="the .sty file with the latex vars")
 parser.add_argument("--outfile",default=None, type=str,
@@ -44,25 +42,12 @@ print(args)
 # ############## Create outdir and set results file ######################### #
 # ########################################################################### #
 
-# load options from the config file
-PARAMS = P.get_parameters(
-    ["%s/pipeline_cluster.yml" % os.path.splitext(__file__)[0],
-     "../pipeline_cluster.yml",
-     "pipeline_cluster.yml"])
+# load the options from the config file
+with open(args.config) as handle:
+    config = yaml.safe_load(handle)
 
-# set the location of the code directory
-cellhub_code_dir = Path(__file__).parents[1]
-
-source_dir = os.path.join(cellhub_code_dir,
-                          "cellhub/reports/cluster_summary")
-
-outfile_name = os.path.basename(args.outfile)
-
-jobName = outfile_name[:-len(".pdf")]
-
-outdir = os.path.dirname(args.outfile)
-rundir = Path(outdir).parents[0]
-
+source_dir = os.path.join(REPORTS, "cluster_summary")
+latex_dir = os.path.join(REPORTS, "latex")
 
 latexVars = args.latexvars
 
@@ -81,50 +66,39 @@ s.append('''\\input %(source_dir)s/taskSummary.tex''')
 s.append('''\\input %(source_dir)s/rdimsVisSection.tex''')
 
 # singleR section
-if(PARAMS["run_singleR"]):
+if(config["run"]["singleR"]):
     s.append('''\\input %(source_dir)s/singleRSection.tex''')
 
 # add the section with plots of cell and gene numbers etc.
 s.append('''\\input %(source_dir)s/numbersSection.tex''')
 
-if(PARAMS["run_compare_clusters"]):
+if(config["run"]["compare_clusters"]):
     s.append('''\\input %(source_dir)s/clusteringSection.tex''')
 
-nresolutions = len(str(PARAMS["runspecs_cluster_resolutions"]).split(","))
+nresolutions = len(str(config["runspecs"]["cluster_resolutions"]).split(","))
 
 if(nresolutions > 1):
     s.append('''\\input %(source_dir)s/clustree.tex''')
 
-if(PARAMS["run_paga"]):
+if(config["run"]["paga"]):
     s.append('''\\input %(source_dir)s/pagaSection.tex''')
 
 
-# if(PARAMS["run_knownmarkers"]):
+# if(config["run"]["knownmarkers"]):
 #    s.append('''\\input %(source_dir)s/knownmarkersSection.tex''')
 
 s.append('''\\input %(source_dir)s/markerGenes.tex''')
 
-if(PARAMS["run_top_marker_heatmap"]):
+if(config["run"]["top_marker_heatmap"]):
     s.append('''\\input %(source_dir)s/topMarkerHeatmap.tex''')
 
-if(PARAMS["run_characterise_markers"]): # and not ...
+if(config["run"]["characterise_markers"]): # and not ...
     s.append('''\\input %(source_dir)s/markerGenesByCluster.tex''')
 
-if(PARAMS["run_genesets"]):
+if(config["run"]["genesets"]):
     s.append('''\\input %(source_dir)s/genesetSection.tex''')
 
-# When relevant, add section that compares
-# two conditions within each cluster
-if os.path.exists(
-        os.path.join(rundir, "condition.markers.dir", "findMarkersBetweenConditions.sentinel")):
-
-    wcc_section_name = "withinClusterComparisonSection.tex"
-    s.append('''\\input %(source_dir)s/%(wcc_section_name)s''')
-
-    if(PARAMS["run_genesets"]):
-        s.append('''\\input %(source_dir)s/genesetBetweenSection.tex''')
-
-s.append('''\\input %(cellhub_code_dir)s/cellhub/reports/latex/endmatter.tex''')
+s.append('''\\input %(latex_dir)s/endmatter.tex''')
 
 with open(args.outfile, "w") as out_file:
 

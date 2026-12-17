@@ -26,7 +26,7 @@ Registering outputs on the service endpoint
 
 - All matrices registered on the API that hold per-cell statistics must have "library_id" and "barcode" columns. The library identifiers must correspond with those given in the "libraries.tsv" file. The barcodes field should contain the untouched Cellranger barcodes.
 
-Please see :doc:`pipeline_cellranger.py</pipelines/pipeline_cellranger>` or :doc:`pipeline_cell_qc.py</pipelines/pipeline_cell_qc>` source code for examples of how to register results on the API.
+Please see workflow/cellranger.smk or workflow/cell_qc.smk for examples of how to register results on the API.
 
 As an example the code used for registering the qcmetrics outputs is reproduced with some comments here: ::
 
@@ -80,7 +80,12 @@ import os
 import shutil
 import re
 import copy
+from pathlib import Path
 from pprint import pprint
+
+__all__ = ["api", "register_mtx", "register_file", "use_counts", "MTX_FILES"]
+
+MTX_FILES = ["matrix.mtx.gz", "barcodes.tsv.gz", "features.tsv.gz"]
 
 class api():
     '''
@@ -99,7 +104,7 @@ class api():
         if pipeline is None or pipeline == "":
             raise ValueError("a pipeline name must be specified")
 
-        self.pipeline = re.sub("[ \-_]",".",pipeline)
+        self.pipeline = re.sub(r"[ \-_]",".",pipeline)
         self.endpoint = endpoint
         self.dataset_defined = False
 
@@ -271,3 +276,111 @@ class api():
         if os.path.exists(endpoint_location):
 
             shutil.rmtree(endpoint_location)
+
+
+# ------------------- helpers for commonly registered datasets ---------------- #
+
+
+def register_mtx(pipeline, library_id, mtx_dir,
+                 analysis_name="counts",
+                 data_subset="filtered",
+                 description=None):
+    '''
+    Register the market matrix files of a library.
+
+    Args:
+        pipeline: the name of the workflow that made the files
+        library_id: the library id
+        mtx_dir: the folder with the matrix, barcodes and features files
+        analysis_name: the name of the analysis
+        data_subset: the data subset, e.g. "filtered" or "unfiltered"
+        description: a description of the analysis
+    '''
+
+    x = api(pipeline)
+
+    x.define_dataset(
+        analysis_name=analysis_name,
+        data_subset=data_subset,
+        data_id=library_id,
+        data_format="mtx",
+        file_set={
+            "barcodes": {"path": os.path.join(mtx_dir, "barcodes.tsv.gz"),
+                         "format": "tsv",
+                         "description": "cell barcode file"},
+            "features": {"path": os.path.join(mtx_dir, "features.tsv.gz"),
+                         "format": "tsv",
+                         "description": "features file"},
+            "matrix": {"path": os.path.join(mtx_dir, "matrix.mtx.gz"),
+                       "format": "market-matrix",
+                       "description": "Market matrix file"}},
+        analysis_description=description or "market matrix files")
+
+    x.register_dataset()
+
+
+def register_file(pipeline, library_id, name, path, file_format,
+                  link_name=None,
+                  analysis_name="counts",
+                  data_subset="filtered",
+                  data_format=None,
+                  file_description=None,
+                  description=None):
+    '''
+    Register a single file of a library, e.g. an h5 file.
+
+    Args:
+        pipeline: the name of the workflow that made the file
+        library_id: the library id, or None for files made from all libraries
+        name: the name of the file in the manifest
+        path: the path of the file
+        file_format: the format of the file
+        link_name: the name to use on the API, if different to that of the file
+        analysis_name, data_subset, data_format: see api.define_dataset
+        file_description: a description of the file
+        description: a description of the analysis
+    '''
+
+    entry = {"path": path,
+             "format": file_format,
+             "description": file_description or name}
+
+    if link_name is not None:
+        entry["link_name"] = link_name
+
+    x = api(pipeline)
+
+    x.define_dataset(
+        analysis_name=analysis_name,
+        data_subset=data_subset,
+        data_id=library_id,
+        data_format=data_format,
+        file_set={name: entry},
+        analysis_description=description or name)
+
+    x.register_dataset()
+
+
+def use_counts(source, endpoint="api"):
+    '''
+    Set the counts of a workflow (e.g. "cellranger") as the source for the
+    downstream analysis, by linking them to api/counts.
+    '''
+
+    link = Path(endpoint, "counts")
+    target = Path(source, "counts")
+
+    if link.is_symlink():
+        current = Path(os.readlink(link))
+        if current != target:
+            raise ValueError(
+                f"The counts of '{current.parent}' have already been registered: "
+                f"{link} -> {current}. Remove this link to change the source.")
+        print(f"{link} -> {target} is already set")
+        return
+
+    if link.exists():
+        raise ValueError(f"{link} exists and is not a link")
+
+    link.symlink_to(target)
+    print(f"set {link} -> {target}")

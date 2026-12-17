@@ -2,139 +2,202 @@
 celldb.py
 =========
 
-Helper functions for pipeline_celldb.py
+Helper functions for the celldb and fetch_cells workflows. The cell database is
+a sqlite database.
 
 Code
 ====
 
 """
 
+import csv
+import glob
+import gzip
 import os
-from cgatcore import pipeline as P
-from cgatcore import database as database
-from cgatcore import csv2db as csv2db
+import random
+import re
+import sqlite3
+import tempfile
 
-def getColumnNames(dbhandle, tablename):
+import pandas as pd
 
-    statement = "PRAGMA table_info(%s);" % tablename
-    cc = database.executewait(dbhandle, statement, retries=20)
-    columns = [x[1] for x in cc.fetchall()]
-    cc.close()
-    
-    return columns
+from cellhub.tasks.tables import concatenate_tables
 
-
-def load(table_name,
-         table_path,
-         db_url="sqlite:///./celldb.dir/csvdb",
-         glob="*.tsv.gz",
-         index=None,
-         outfile="celldb.dir/out.load"):
-    '''load a table or set of tables into the celldb database'''
+# Indexes are made for these sets of columns, when they are present in a table.
+INDEXES = {
+    "cell_id": ["library_id", "barcode"],
+    "library_id": ["library_id"],
+    "sample_id": ["sample_id"],
+}
 
 
-    job_memory = "16G"
-    job_threads = 1
+def table_files(table):
+    '''
+    Return the sorted list of files for a table of the config. The path is either
+    a single file, or a directory that is searched with the "glob" of the table.
+    '''
 
-    # 1. concatenate separate tables if
-    #    a directory has been passed
-    #
-    if not os.path.isfile(table_path):
-        '''concatenate a set of tables'''
+    path = table["path"]
 
-        table_file = outfile.replace(".load", ".tsv.gz")
+    if not os.path.isdir(path):
+        return [path]
 
-        regex_filename = glob.replace("*",".*/(.*)")
+    hits = sorted(glob.glob(os.path.join(path, table.get("glob", "*.tsv.gz"))))
 
-        statement = '''python -m cgatcore.tables
-                               --regex-filename "%(regex_filename)s"
-                               --cat "filename"
-                               --missing-value NULL
-                               %(table_path)s/%(glob)s
-                       | gzip -c
-                       > %(table_file)s
-                    '''
+    if not hits:
+        raise ValueError(f"No tables found for '{table['name']}' in: {path}")
 
-        P.run(statement)
+    return hits
 
+
+def sanitise(name):
+    '''
+    Replace the characters that are not allowed in a table name.
+    '''
+    if name[0].isdigit():
+        name = "_" + name
+    return re.sub(r"[-(),\[\].:]", "_", name)
+
+
+def _read(path):
+    '''
+    Read a tsv file that may have comment lines at the start. In the column names
+    spaces and hyphens are replaced by underscores.
+    '''
+    opener = gzip.open if path.endswith(".gz") else open
+
+    ncomments = 0
+    with opener(path, "rt") as handle:
+        for line in handle:
+            if not line.startswith("#"):
+                break
+            ncomments += 1
+
+    # low_memory=False: infer the type from the whole of a column
+    table = pd.read_csv(path, sep="\t", skiprows=ncomments, index_col=False,
+                        low_memory=False)
+    table.columns = [re.sub(r"[ -]", "_", x) for x in table.columns]
+
+    return table
+
+
+def load(connection, table):
+    '''
+    Load a table of the config into the database.
+
+    If the path of the table is a directory the tables that it contains are
+    concatenated. The name of each file is recorded in the "filename" column.
+
+    Returns the name of the table and the number of rows.
+    '''
+
+    name = sanitise(table["name"])
+    files = table_files(table)
+
+    if os.path.isdir(table["path"]):
+
+        suffix = table.get("glob", "*.tsv.gz").split("*")[-1]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            merged = os.path.join(tmp, "merged.tsv")
+            concatenate_tables(
+                files,
+                [os.path.basename(x)[:-len(suffix) or None] for x in files],
+                merged, id_column="filename")
+            data = _read(merged)
     else:
-        table_file = table_path
+        data = _read(files[0])
 
-    # 2. load the table into the database
-    #
-    if index is not None:
-        idx_stat = " ".join([ "-i " + x + " "
-                 for x in index.split(",")])
-    else:
-        idx_stat = ""
+    if len(data) == 0:
+        raise ValueError(f"table is empty: {table['name']}")
 
-    # table headers are sanitised to replace
-    # spaces and hypens with underscores
+    data.to_sql(name, connection, index=False, if_exists="replace")
 
-    if table_file.endswith(".gz"):
-        cat = "zcat"
-    else:
-        cat = "cat"
+    extra = [x.strip() for x in (table.get("extra_indexes") or "").split(",")
+             if x.strip()]
+    indexes = {**INDEXES, **{x: [x] for x in extra}}
 
-    statement='''%(cat)s %(table_file)s
-                 | grep -v ^#
-                 | sed '1!b;s/[ -]/_/g'
-                 | python -m cgatcore.csv2db
-                          --retry
-                          --database-url=%(db_url)s
-                          --table=%(table_name)s
-                          %(idx_stat)s
-                 > %(outfile)s
-              '''
+    for index, columns in indexes.items():
+        if all(x in data.columns for x in columns):
+            connection.execute('CREATE INDEX "%s_%s" ON "%s" (%s)' % (
+                name, index, name, ", ".join(f'"{x}"' for x in columns)))
 
-    P.run(statement)
-    
-    # Create indexes on expected columns
-    
-    # Connect to the db
-    flavour = csv2db.get_flavour(db_url)
-    tablename = csv2db.quote_tablename(table_name,flavour=flavour)
-    dbhandle = database.connect(url=db_url)
-    
-    # Check the table exists and fetch the column names
-    if not tablename in database.getTables(dbhandle):
-    
-        raise ValueError("table: %s not found in the database")
-    
+    return name, len(data)
 
-    columns = getColumnNames(dbhandle, tablename)
-        
-    def _addIndex(dbhandle, tablename, index_name, index_columns):
-    
-        try:
-            statement = "DROP index IF EXISTS " + index_name
-            cc = database.executewait(dbhandle, statement, retries=20)
-            cc.close()
-            statement = "CREATE index %s ON %s(%s)" % (index_name, 
-                                                       tablename, 
-                                                       index_columns)
-            
-            cc = database.executewait(dbhandle, statement, retries=20)
-            cc.close()
-            
-        except Exception as ex:
-            print("adding index %s failed: %s" % (index_name, ex))
-            raise ValueError("Failed to add the index")
-        
-    # Add cell_id index
-    if "library_id" in columns and "barcode" in columns:
 
-        idx_name = tablename + "_cell_id"
-        _addIndex(dbhandle, tablename, idx_name, "library_id, barcode")
+def build(tables, view_query, outfile):
+    '''
+    Build the database.
 
-    # Add library_id index
-    if "library_id" in columns:
+    The database is made under a temporary name, so that an incomplete database
+    can not be mistaken for a finished one.
 
-        idx_name = tablename + "_library_id"
-        _addIndex(dbhandle, tablename, idx_name, "library_id")
-    
-    # Add sample_id index 
-    if "sample_id" in columns:
+    Args:
+        tables: the list of table definitions from the config
+        view_query: the statement that makes the "final" view
+        outfile: the path of the database
+    '''
 
-        idx_name = tablename + "_sample_id"
-        _addIndex(dbhandle, tablename, idx_name, "sample_id")
+    tmp_file = outfile + ".tmp"
+
+    if os.path.exists(tmp_file):
+        os.remove(tmp_file)
+
+    connection = sqlite3.connect(tmp_file)
+
+    try:
+        for table in tables:
+            name, nrows = load(connection, table)
+            print(f"loaded table '{name}': {nrows} rows", flush=True)
+
+        connection.execute(view_query)
+
+        # Views are not checked when they are created.
+        cursor = connection.execute("SELECT * FROM final LIMIT 1")
+        if cursor.fetchone() is None:
+            raise ValueError('the "final" view is empty')
+
+        connection.commit()
+    finally:
+        connection.close()
+
+    os.replace(tmp_file, outfile)
+
+
+def fetch(database, query, outfile, sample=None, seed=0):
+    '''
+    Save the result of a query to a gzipped tsv file.
+
+    Args:
+        database: the path of the database
+        query: the sql query
+        outfile: the path of the table to write
+        sample: the number of rows to draw at random. Optional.
+        seed: the seed for the random draw
+
+    Returns the number of rows that were written.
+    '''
+
+    # open the database read-only
+    connection = sqlite3.connect(f"file:{os.path.abspath(database)}?mode=ro",
+                                 uri=True)
+
+    try:
+        cursor = connection.execute(query)
+        header = [x[0] for x in cursor.description]
+        rows = cursor.fetchall()
+    finally:
+        connection.close()
+
+    if not rows:
+        raise ValueError("No cells were found by the query: " + query)
+
+    if sample is not None and sample < len(rows):
+        rows = random.Random(seed).sample(rows, sample)
+
+    with gzip.open(outfile, "wt", newline="") as out:
+        writer = csv.writer(out, delimiter="\t", lineterminator="\n")
+        writer.writerow(header)
+        writer.writerows(rows)
+
+    return len(rows)

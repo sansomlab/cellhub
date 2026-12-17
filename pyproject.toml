@@ -1,0 +1,64 @@
+[project]
+name = "cellhub"
+dynamic = ["version"]
+description = "Snakemake workflows for the analysis and warehousing of single-cell datasets"
+readme = "README.md"
+# numpy 1.26 is not available for Python 3.13
+requires-python = ">=3.11,<3.13"
+license = { text = "MIT" }
+authors = [
+    { name = "Sansom lab", email = "stephen.sansom@kennedy.ox.ac.uk" },
+]
+
+dependencies = [
+    "anndata",
+    # force directed graph of the paga step of the cluster workflow
+    "fa2-modified",
+    "h5py",
+    "hnswlib",
+    "igraph",
+    "leidenalg",
+    "loompy",
+    "matplotlib",
+    # scrublet 0.2.3 is not compatible with numpy 2
+    "numpy>=1.26,<2",
+    "pandas",
+    "PyYAML",
+    "rich-argparse",
+    "scanpy",
+    "scipy",
+    "scrublet",
+    "scvelo",
+    "seaborn",
+    "snakemake>=9",
+    "snakemake-executor-plugin-slurm",
+    "tables",
+    "umap-learn",
+]
+
+[project.optional-dependencies]
+# Only needed by the named workflows.
+dehash = ["GMM-demux", "pegasusio"]
+tcr = ["scirpy", "sc-dandelion"]
+integration = ["bbknn", "harmonypy", "scanorama"]
+dev = ["pytest"]
+
+[project.scripts]
+cellhub = "cellhub.cli:main"
+
+[project.urls]
+Repository = "https://github.com/sansomlab/cellhub"
+Documentation = "https://cellhub.readthedocs.io/"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.version]
+path = "src/cellhub/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/cellhub"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
