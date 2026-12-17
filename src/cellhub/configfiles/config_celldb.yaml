@@ -1,7 +1,5 @@
-database:
-    # database location and name
-    url: sqlite:///./celldb.dir/csvdb
-
+# Configuration file of the cellhub celldb workflow
+# =================================================
 
 # Tables that will be loaded into the celldb
 # ==========================================
@@ -9,22 +7,25 @@ database:
 # * Tables with per-cell information must contain the columns
 #    "barcode" and "library_id"
 #
-# * Indexes are automatically created for: 
-#   (sample_id), (library_id), (library_id, barcode_id)
+# * Indexes are automatically created for:
+#   (sample_id), (library_id), (library_id, barcode)
 #
 # * Recognised table parameters (keys) are:
 #   - name: the name of the table that will be created in the database
 #   - path: the path to a directory containing a set of tables OR
 #         to a single file containing a table
-#   - glob: *if* path is a directory: a glob expression to be expanded to 
+#   - glob: *if* path is a directory: a glob expression to be expanded to
 #          match the set of tables (optional)
-#   - extra_indexes: Comma seperated list of extra indexes to be set
+#   - active: set to False to switch off the loading of a table (optional)
+#   - extra_indexes: Comma separated list of extra columns to be indexed
 #          (optional)
+#
+# * Additional tables can be loaded by adding them to the list
 
 table:
 
     # Sample table
-    # ------------  
+    # ------------
     # This is a required, user supplied table. It contains:
     #
     # (1) the mapping of sample_id to library_id
@@ -39,7 +40,7 @@ table:
     # QC metrics (GEX)
     # ----------------
     # location of the qcmetrics data directory
-    # output of the pipeline_cell_qc.py
+    # output of the cell_qc workflow
     # qcmetrics: qcmetrics.dir
     gex_qcmetrics:
       name: gex_qcmetrics
@@ -49,7 +50,7 @@ table:
     # Scrublet scores (GEX)
     # ---------------------
     # The location of the scrublet output directory
-    # output of the pipeline_cell_qc.py
+    # output of the cell_qc workflow
     # scrublet: scrublet.dir
     gex_scrublet:
       name: gex_scrublet
@@ -59,7 +60,7 @@ table:
     # SingleR (optional)
     # ------------------
     # The location of the singleR output directory
-    # output of the pipeline_singleR.py
+    # output of the singleR workflow
     gex_singleR:
       active: True
       name: gex_singleR
@@ -68,7 +69,7 @@ table:
     # GMM demux results (optional)
     # ----------------------------
     # location of the gmm_demux results
-    # output of the pipeline_dehash.py
+    # output of the dehash workflow
     gmm_demux:
       active: False
       name: gmm_demux
@@ -78,27 +79,17 @@ table:
     # demuxEM results (optional)
     # ----------------------------
     # location of the demuxEM results
-    # output of the pipeline_dehash.py
+    # output of the dehash workflow
     demuxEM:
       active: False
       name: demuxEM
       path: api/dehash/demuxEM/filtered
       glob: "*.tsv.gz"
 
-    # ADT qcmetrics results (optional)
-    # ---------------------------------
-    # location for ADT qc metric
-    # output of the pipeline_cell_qc.py
-    adt_qcmetrics:
-      active: False
-      name: gex_scrublet
-      path: scrublet.dir
-      glob: "*.tsv.gz"
-
     # souporcell results (optional)
     # ---------------------------------
     # location for souporcell results
-    # output of the pipeline_souporcell.py
+    # output of the souporcell workflow
     souporcell:
       active: False
       name: souporcell
@@ -120,8 +111,8 @@ table:
         LEFT JOIN gex_scrublet scrub
         USING (library_id, barcode)
         LEFT JOIN gex_singleR sr
-        USING (library_id, barcode); 
-        
+        USING (library_id, barcode);
+
 
       # Query example for a hashed dataset.
       # *** note that the sample table is joined
@@ -155,3 +146,18 @@ table:
       #  USING (library_id, barcode)
       #  LEFT JOIN souporcell sp
       #  USING (library_id, barcode);
+
+# Compute resources
+# -----------------
+# The defaults for each job. "mem_mb" is the total memory of the job, and
+# "runtime" is in minutes. Steps that need something different are listed under
+# "steps", where any of the values (including the partition) can be given.
+resources:
+  threads: 1
+  mem_mb: 16000
+  runtime: 120
+  # Slurm account and partition, applied to every job this workflow submits.
+  # The account is mandatory: use a Slurm account you are associated with
+  # (list them with: sacctmgr -nP show assoc user=$USER format=Account).
+  slurm_account: your_slurm_account
+  slurm_partition: short

@@ -1,8 +1,5 @@
-#
-# Pipeline pipeline_annotation.py configuration file
-# ==============================================
-#
-
+# Configuration file of the cellhub annotation workflow
+# =====================================================
 
 # Gene annotations
 # ----------------
@@ -26,9 +23,20 @@ annotation:
     # If the default host is down try e.g. "uswest.ensembl.org" or "useast.ensembl.org"
     ensembl_host: default
 
-# Run specifications
-# ------------------
-# - Parameters in "runspecs" accept comma separated lists of arguments
-# - All combinations of these parameters will be run.
-
-
+# Compute resources
+# -----------------
+# The defaults for each job. "mem_mb" is the total memory of the job, and
+# "runtime" is in minutes. Steps that need something different are listed under
+# "steps", where any of the values (including the partition) can be given.
+#
+# The download steps run on the machine where the workflow is started, as compute
+# nodes often do not have internet access.
+resources:
+  threads: 1
+  mem_mb: 4000
+  runtime: 60
+  # Slurm account and partition, applied to every job this workflow submits.
+  # The account is mandatory: use a Slurm account you are associated with
+  # (list them with: sacctmgr -nP show assoc user=$USER format=Account).
+  slurm_account: your_slurm_account
+  slurm_partition: short

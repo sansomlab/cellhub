@@ -1,30 +1,9 @@
-#
-# pipeline_cell_qc.py configuration file
-# =========================================
-#
-
-# General options
-# ---------------
-
-# Project name
-projectname: scRNAseq cell QC
-
-# Author
-author: COMBATOxford
+# Configuration file of the cellhub cell_qc workflow
+# ==================================================
 
 input:
-  # A tsv file containing the details of the channel libraries
-  libraries: cellranger.multi.dir/libraries.tsv
-
-# compute resource options
-# ------------------------
-resources:
-    # job memory for tasks; use this in combination with nslots
-    # if no slots with memory pre-assigned; 'none' | e.g. 16G (x nslots)
-    job_memory: none
-    # number of job threads/slots
-    threads: 1
-
+  # A tsv file with the details of the libraries. Only needed for "scrublet: subset".
+  libraries: libraries.tsv
 
 # Calculate QC metrics
 # ------------------------
@@ -59,12 +38,31 @@ scrublet:
     expected_doublet_rate: 0.06
 
     # Subset the scrublet run to a list of 'white-listed' barcodes.
-    # For each sample this list needs to be provided in the input_samples.tsv as a column
-    # named whitelist.
-    subset: 0
+    # The path of the list for each library needs to be provided in the libraries
+    # table (see above), in a column named "whitelist".
+    subset: False
     # Additional parameters for scrublet's function 'scrub_doublets'
     # Default parmeters from https://github.com/AllonKleinLab/scrublet/blob/master/examples/scrublet_basics.ipynb
     min_counts: 2
     min_cells: 3
     min_gene_variability_pctl: 85
     n_prin_comps: 30
+
+# Compute resources
+# -----------------
+# The defaults for each job. "mem_mb" is the total memory of the job, and
+# "runtime" is in minutes. Steps that need something different are listed under
+# "steps", where any of the values (including the partition) can be given.
+resources:
+  threads: 1
+  mem_mb: 16000
+  runtime: 120
+  # Slurm account and partition, applied to every job this workflow submits.
+  # The account is mandatory: use a Slurm account you are associated with
+  # (list them with: sacctmgr -nP show assoc user=$USER format=Account).
+  slurm_account: your_slurm_account
+  slurm_partition: short
+  steps:
+    scrublet:
+      threads: 3
+      mem_mb: 50000

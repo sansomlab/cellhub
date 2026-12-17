@@ -1,38 +1,44 @@
-# SingleR
-# -------
-
-resources:
-  # Number of cores used for parallel jobs
-  # (ScaleData and JackStraw)
-  cores: 2
-
-  memory: 16G
-
-  # Is memory allocated by core on the cluster?
-  # If not, set to "False"
-  # If true, set to the integer value of the avaliable
-  #    memory/core, e.g. 16 for 16GB.
-  mempercore: 16
-
-
+# Configuration file of the cellhub singleR workflow
+# ==================================================
 
 reference:
 
   # The location of the celldex references saved as rds files.
   # The stash can be built with:
-  # Rscript /path/to/cellhub/R/scripts/singleR_stash_references.R --outdir outdir
+  # Rscript /path/to/cellhub/src/cellhub/R/scripts/singleR_stash_references.R --outdir outdir
   stash_dir: /well/sansom/shared/mirror/celldex/2022.07.12
 
   # Reference datasets used to predict cell's identity
   # see https://bioconductor.org/packages/3.11/bioc/vignettes/SingleR/inst/doc/SingleR.html#5_available_references
   # If more than one reference is used, use a comma to separate the reference names. Example: ImmGenData,MouseRNAseqData
   #
+  # ** One of the two lines below needs to be uncommented **
+  #
   # Human - uncomment the following line
-  # ------ 
+  # ------
   # data: HumanPrimaryCellAtlasData, BlueprintEncodeData, DatabaseImmuneCellExpressionData, NovershternHematopoieticData, MonacoImmuneData
-  # 
-  # Mouse - uncomment the following line 
+  #
+  # Mouse - uncomment the following line
   # -----
   # data: ImmGenData, MouseRNAseqData
-  
-  
+
+
+# Compute resources
+# -----------------
+# The defaults for each job. "mem_mb" is the total memory of the job, and
+# "runtime" is in minutes. Steps that need something different are listed under
+# "steps", where any of the values (including the partition) can be given.
+resources:
+  threads: 1
+  mem_mb: 16000
+  runtime: 120
+  # Slurm account and partition, applied to every job this workflow submits.
+  # The account is mandatory: use a Slurm account you are associated with
+  # (list them with: sacctmgr -nP show assoc user=$USER format=Account).
+  slurm_account: your_slurm_account
+  slurm_partition: short
+  steps:
+    singleR:
+      threads: 2
+      mem_mb: 16000
+      runtime: 480

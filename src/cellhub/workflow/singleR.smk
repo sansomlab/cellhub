@@ -1,295 +1,212 @@
 """
-===================
-pipeline_singleR.py
-===================
+================
+Workflow singleR
+================
 
 Overview
-========
+--------
 
-This pipeline runs `singleR <https://bioconductor.org/packages/release/bioc/html/SingleR.html>`_ for cell prediction. Single R:
+This workflow runs `SingleR <https://bioconductor.org/packages/SingleR>`_ for cell
+identity prediction. SingleR:
 
-(1) runs at cell level (cells are scored independently)
-(2) Uses a non-paramentric correlation test (i.e. monotonic transformations of 
-    the test data have no effect).
+#. runs at cell level (cells are scored independently)
+#. uses a non-parametric correlation test (i.e. monotonic transformations of the
+   test data have no effect).
 
-Given these facts, in cellhub we run singleR on the raw counts upstream to 
-(a) help with cell QC and (b) save time in the interpretation phase.
+Given these facts, cellhub runs SingleR on the raw counts, upstream, to (a) help
+with cell QC and (b) save time in the interpretation phase. The workflow operates
+on the Ensembl ids.
 
-This pipeline operates on the ensembl_ids.
-
-Usage
-=====
-
-See :doc:`Installation</Installation>` and :doc:`Usage</Usage>` on general
-information how to use CGAT pipelines.
 
 Configuration
 -------------
 
-The pipeline should be run in the cellhub directory.
-
-To obtain a configuration file run "cellhub singleR config".
+The workflow requires a configured :file:`singleR.yaml` file, see
+``cellhub singleR config``. It is run in the cellhub directory.
 
 
 Inputs
 ------
 
-1. Per-sample market matrix files (from the cellhub API).
-
-2. References for singleR  obtained via the R bioconductor 'celldex' library. 
-   As downloading of the references is very slow, they need to 
-   be manually downloaded and "stashed" as rds files in an appropriate location using the 
-   R/scripts/singleR_stash_references.R scripts. This location is then specified in the
-   yaml file.
+#. The filtered market matrix files on the cellhub API (``api/counts/filtered``).
+#. The references, obtained with the Bioconductor celldex package. As these are
+   slow to download they need to be stashed as rds files beforehand, with
+   R/scripts/singleR_stash_references.R. The location is given in the config.
 
 
-Pipeline output
-===============
+Outputs
+-------
 
-The pipeline saves the singleR scores and predictions for each of the
-specified references on the cellhub API.
-
-Code
-====
+The scores and predictions for each of the references, and a summary table, are
+registered on the API at ``api/singleR``.
 
 """
 
 import os
-import sys
-import gzip
-from shutil import copyfile
-import glob
 
-from pathlib import Path
-import pandas as pd
-from ruffus import *
-from cgatcore import experiment as E
-from cgatcore import pipeline as P
-import cgatcore.iotools as IOTools
+from snakemake.exceptions import WorkflowError
 
 import cellhub.tasks as T
+from cellhub.tasks import PYTHON, RSCRIPTS, SCRIPTS
+
+RES = T.job_resources(config)
+
+MTX = "api/counts/filtered/{library_id}/mtx/matrix.mtx.gz"
+LIBRARIES = T.find_ids(MTX.format(library_id="*"))
+
+if not LIBRARIES:
+    raise WorkflowError("No input files found on api/counts")
+
+STASH_DIR = config["reference"]["stash_dir"]
+REFERENCES = T.split_list(config["reference"].get("data"))
+
+if not REFERENCES:
+    raise WorkflowError("No references set under 'reference: data' in singleR.yaml")
 
 
-# -------------------------- Pipeline Configuration -------------------------- #
-
-# Override function to collect config files
-P.control.write_config_files = T.write_config_files
-
-# load options from the yml file
-P.parameters.HAVE_INITIALIZED = False
-PARAMS = P.get_parameters(T.get_parameter_file(__file__))
-
-# set the location of the code directory
-PARAMS["cellhub_code_dir"] = Path(__file__).parents[1]
-
-# ------------------------------ Pipeline Tasks ------------------------------ #
+wildcard_constraints:
+    library_id=r"[^/]+",
+    reference="|".join(REFERENCES),
+    table="labels|scores",
 
 
-def genSingleRjobs():
-    '''
-       generate the singleR jobs
-    '''
-
-    mtx_paths = glob.glob("api/counts/filtered/*/mtx/matrix.mtx.gz")
-    
-    if len(mtx_paths) == 0:
-        raise ValueError("No input files found on api/counts")
-
-    references = [x.strip() for x in PARAMS["reference_data"].split(",")]
-
-    for mtx_path in mtx_paths:
-
-        sample = os.path.basename(Path(mtx_path).parents[1])
-
-        for reference in references:
-
-            yield [mtx_path,
-                   os.path.join("singleR.dir",
-                                reference,
-                                sample + ".sentinel")]
+# -------------------------------- Targets ---------------------------------- #
 
 
-@files(genSingleRjobs)
-def singleR(infile, outfile):
-    '''
-       Perform cell identity prediction with singleR.
-    '''
-    
-    t = T.setup(infile, outfile, PARAMS,
-        memory=PARAMS["resources_memory"],
-        cpu=PARAMS["resources_cores"])
-
-    reference = os.path.basename(
-    Path(outfile).parents[0]).replace(".ref.dir","")
-
-    sample = os.path.basename(outfile).split(".")[0]
-    mtxdir = os.path.dirname(infile)
-
-    statement = '''Rscript %(cellhub_code_dir)s/R/scripts/singleR_run.R
-                        --mtxdir=%(mtxdir)s
-                        --sample=%(sample)s
-                        --reference=%(reference)s
-                        --refstashdir=%(reference_stash_dir)s
-                        --workers=%(resources_cores)s
-                        --outdir=%(outdir)s
-                        &> %(log_file)s
-                        ''' % dict(PARAMS, **t.var, **locals())
-
-    P.run(statement, **t.resources)
-    
-    IOTools.touch_file(outfile)
+rule full:
+    input:
+        "api/singleR/summary/manifest.yml",
+        expand("api/singleR/{reference}/manifest.yml", reference=REFERENCES),
+    localrule: True
 
 
-@follows(singleR)
-@files(None,
-       "singleR.dir/out.dir/labels.sentinel")
-def concatenate(infile, outfile):
-    '''
-       Concatenate the label predictions across all the samples.
-    '''
-    
-    t = T.setup(infile, outfile, PARAMS,
-        memory=PARAMS["resources_memory"])
-    
-    
-    references = [x.strip() for x in PARAMS["reference_data"].split(",")]
-    
-    stats = []
-    
-    for reference in references:
-        ref_path = os.path.join("singleR.dir", reference)
-
-        outdir = os.path.join(t.outdir, reference)
-        if not os.path.exists(outdir):
-            os.makedirs(outdir)
-            
-        label_glob = "*.labels.tsv.gz" 
-        label_table = os.path.join(outdir, "labels.tsv.gz")
-        
-        statement = '''zcat %(ref_path)s/%(label_glob)s
-                       | awk 'NR!=1 { while (/^barcode/) getline; } 1 {print}'  
-                       | gzip -c > %(label_table)s
-                    '''  % locals()
-                    
-        stats.append(statement)
-        
-        score_glob = "*.scores.tsv.gz" 
-        score_table = os.path.join(outdir, "scores.tsv.gz")
-        
-        statement = '''zcat %(ref_path)s/%(score_glob)s
-                       | awk 'NR!=1 { while (/^barcode/) getline; } 1 {print}'  
-                       | gzip -c > %(score_table)s
-                    '''  % locals()
-                    
-        stats.append(statement)
-    
-    P.run(stats, **t.resources)
-    IOTools.touch_file(outfile)
+# --------------------------------- SingleR --------------------------------- #
 
 
-@transform(concatenate,
-           regex(r"(.*)/labels.sentinel"),
-           r"\1/summary.sentinel")
-def summary(infile, outfile):
-    '''
-       Make a summary table that can be included in the cell
-       metadata packages.
-    '''
-
-    t = T.setup(infile, outfile, PARAMS,
-        memory=PARAMS["resources_memory"])
-    
-    references = [x.strip() for x in PARAMS["reference_data"].split(",")]
-    
-    label_tables = []
-    
-    for reference in references:
-
-        ref_dir = os.path.join(t.outdir, reference)
-        label_table = os.path.join(ref_dir, "labels.tsv.gz")
-        label_tables.append(label_table)
-  
-    label_tables = ",".join(label_tables)
-    
-    statement = '''python %(cellhub_code_dir)s/python/singleR_summary.py
-                   --label_tables=%(label_tables)s
-                   --outfile=%(out_file)s.tsv.gz
-                   &> %(log_file)s
-                ''' % dict(PARAMS, **t.var, **locals())
-    
-    P.run(statement, **t.resources)
-    
-    IOTools.touch_file(outfile)
+rule singleR:
+    input:
+        mtx=MTX,
+        reference=os.path.join(STASH_DIR, "{reference}.rds"),
+    output:
+        labels="singleR.dir/{reference}/{library_id}.labels.tsv.gz",
+        scores="singleR.dir/{reference}/{library_id}.scores.tsv.gz",
+    log:
+        "singleR.dir/{reference}/{library_id}.log",
+    params:
+        mtx_dir=lambda wildcards, input: os.path.dirname(input.mtx),
+        stash_dir=STASH_DIR,
+        outdir="singleR.dir/{reference}",
+    threads: RES.threads("singleR")
+    resources:
+        **RES.get("singleR"),
+    shell:
+        """
+        Rscript {RSCRIPTS}/singleR_run.R \
+            --mtxdir={params.mtx_dir} \
+            --sample={wildcards.library_id} \
+            --reference={wildcards.reference} \
+            --refstashdir={params.stash_dir} \
+            --workers={threads} \
+            --outdir={params.outdir} \
+            &> {log}
+        """
 
 
-@follows(summary)
-@files(concatenate,
-       "singleR.dir/api.sentinel")
-def singleRAPI(infiles, outfile):
-    '''
-        Add the singleR results to the cellhub API.
-    '''
-    references = [x.strip() for x in PARAMS["reference_data"].split(",")]
-    
-    for reference in references:
-    
-        file_set={}
-           
-        file_set["labels"] = {
-            "path": os.path.join("singleR.dir", "out.dir",
-            reference, "labels.tsv.gz"),
-            "description":"single R label predictions",
-            "format":"tsv"}
-        
-        file_set["scores"] = {
-            "path": os.path.join("singleR.dir", "out.dir",
-            reference, "scores.tsv.gz"),
-            "description":"single R prediction scores",
-            "format":"tsv"}
-        
+rule concatenate:
+    """Concatenate the label or score tables of all the libraries"""
+    input:
+        expand(
+            "singleR.dir/{{reference}}/{library_id}.{{table}}.tsv.gz",
+            library_id=LIBRARIES,
+        ),
+    output:
+        "singleR.dir/out.dir/{reference}/{table}.tsv.gz",
+    threads: RES.threads("concatenate")
+    resources:
+        **RES.get("concatenate"),
+    shell:
+        """
+        zcat {input} \
+            | awk 'NR!=1 {{ while (/^barcode/) getline; }} 1 {{print}}' \
+            | gzip -c > {output}
+        """
+
+
+rule summary:
+    """Make a summary table that can be included in the cell metadata"""
+    input:
+        expand("singleR.dir/out.dir/{reference}/labels.tsv.gz", reference=REFERENCES),
+    output:
+        "singleR.dir/out.dir/summary.tsv.gz",
+    log:
+        "singleR.dir/out.dir/summary.log",
+    params:
+        label_tables=lambda wildcards, input: ",".join(input),
+    threads: RES.threads("summary")
+    resources:
+        **RES.get("summary"),
+    shell:
+        """
+        {PYTHON} {SCRIPTS}/singleR_summary.py \
+            --label_tables={params.label_tables} \
+            --outfile={output} \
+            &> {log}
+        """
+
+
+# ----------------------------------- API ----------------------------------- #
+
+
+rule singleRAPI:
+    """Add the results for a reference to the API"""
+    input:
+        labels="singleR.dir/out.dir/{reference}/labels.tsv.gz",
+        scores="singleR.dir/out.dir/{reference}/scores.tsv.gz",
+    output:
+        "api/singleR/{reference}/manifest.yml",
+        "api/singleR/{reference}/labels.tsv.gz",
+        "api/singleR/{reference}/scores.tsv.gz",
+    localrule: True
+    run:
         x = T.api("singleR")
-
-        x.define_dataset(analysis_name=reference,
-              #data_subset=reference,
-              file_set=file_set,
-              analysis_description="Aggregated SingleR prediction results")
-
+        x.define_dataset(
+            analysis_name=wildcards.reference,
+            file_set={
+                "labels": {
+                    "path": input.labels,
+                    "description": "single R label predictions",
+                    "format": "tsv",
+                },
+                "scores": {
+                    "path": input.scores,
+                    "description": "single R prediction scores",
+                    "format": "tsv",
+                },
+            },
+            analysis_description="Aggregated SingleR prediction results",
+        )
         x.register_dataset()
 
-    # add the summary
-    file_set = {}
-    file_set["summary"] = {
-        "path": os.path.join("singleR.dir", "out.dir",
-        "summary.tsv.gz"),
-        "description":"cross-reference summary of pruned.labels",
-        "format":"tsv"}
-    
-    x = T.api("singleR")    
-    
-    x.define_dataset(analysis_name="summary",
-              file_set=file_set,
-              analysis_description="Summary of SingleR prediction results")
-    
-    x.register_dataset()
 
-# ########################################################################### #
-# ##################### full target: to run all tasks ####################### #
-# ########################################################################### #
-
-
-@follows(singleRAPI)
-def full():
-    pass
-
-
-# ------------------- < ***** end of pipeline **** > ------------------------ #
-
-
-def main(argv=None):
-    if argv is None:
-        argv = sys.argv
-    P.main(argv)
-
-
-if __name__ == "__main__":
-    sys.exit(P.main(sys.argv))
+rule summaryAPI:
+    """Add the summary table to the API"""
+    input:
+        rules.summary.output,
+    output:
+        "api/singleR/summary/manifest.yml",
+        "api/singleR/summary/summary.tsv.gz",
+    localrule: True
+    run:
+        x = T.api("singleR")
+        x.define_dataset(
+            analysis_name="summary",
+            file_set={
+                "summary": {
+                    "path": input[0],
+                    "description": "cross-reference summary of pruned.labels",
+                    "format": "tsv",
+                }
+            },
+            analysis_description="Summary of SingleR prediction results",
+        )
+        x.register_dataset()
